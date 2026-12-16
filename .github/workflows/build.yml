@@ -15,6 +15,46 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Calculate next release version
+        id: version
+        shell: bash
+        run: |
+          git fetch --force --tags
+          latest="0.1"
+          while IFS= read -r tag; do
+            version="${tag#v}"
+            version="${version%%-build.*}"
+            if [[ "$version" =~ ^([0-9]+)\.([0-9]+)$ ]]; then
+              major="${BASH_REMATCH[1]}"
+              minor="${BASH_REMATCH[2]}"
+              latest_major="${latest%%.*}"
+              latest_minor="${latest##*.}"
+              if (( major > latest_major || (major == latest_major && minor > latest_minor) )); then
+                latest="$major.$minor"
+              fi
+            fi
+          done < <(git tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+(-build\.[0-9]+)?$' || true)
+
+          major="${latest%%.*}"
+          minor="${latest##*.}"
+
+          # The first rollover is v0.10 -> v1.0.
+          # After v1.0, continue v1.1, v1.2 ... v1.10, v1.11, etc.
+          if (( major == 0 && minor == 10 )); then
+            major=1
+            minor=0
+          else
+            minor=$((minor + 1))
+          fi
+
+          release_version="$major.$minor"
+          sfo_version="$(printf '%02d.%02d' "$major" "$minor")"
+          echo "release_version=$release_version" >> "$GITHUB_OUTPUT"
+          echo "sfo_version=$sfo_version" >> "$GITHUB_OUTPUT"
+          echo "Next release: v$release_version"
 
       - name: Cache OpenOrbis toolchain and SDL2 archives
         uses: actions/cache@v4
@@ -72,14 +112,14 @@ jobs:
         run: |
           clangxx="$(find "$OO_PS4_TOOLCHAIN" -type f -name clang++ -print -quit)"
           lld="$(find "$OO_PS4_TOOLCHAIN" -type f -name ld.lld -print -quit)"
-          make CXX="${clangxx:-clang++}" LD="${lld:-ld.lld}" VERSION="00.01"
+          make CXX="${clangxx:-clang++}" LD="${lld:-ld.lld}" VERSION="${{ steps.version.outputs.sfo_version }}"
           pkg="$(find . -maxdepth 1 -type f -name '*.pkg' -print -quit)"
           test -n "$pkg"
-          mv "$pkg" "7z v0.1.pkg"
-          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" pkg_validate --verbose "7z v0.1.pkg"
-          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" pkg_listentries "7z v0.1.pkg" > pkg-entries.txt
+          mv "$pkg" "7z v${{ steps.version.outputs.release_version }}.pkg"
+          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" pkg_validate --verbose "7z v${{ steps.version.outputs.release_version }}.pkg"
+          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" pkg_listentries "7z v${{ steps.version.outputs.release_version }}.pkg" > pkg-entries.txt
           cat pkg-entries.txt
-          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" pkg_extract --verbose "7z v0.1.pkg" extracted
+          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" pkg_extract --verbose "7z v${{ steps.version.outputs.release_version }}.pkg" extracted
           find extracted -maxdepth 5 -type f -printf '%P (%s bytes)\\n' | sort
           test -s extracted/uroot/eboot.bin
           test -s extracted/uroot/sce_sys/about/right.sprx
@@ -91,21 +131,21 @@ jobs:
       - name: Upload PKG artifact
         uses: actions/upload-artifact@v4
         with:
-          name: 7z-v0.1
-          path: 7z v0.1.pkg
+          name: 7z-v${{ steps.version.outputs.release_version }}
+          path: 7z v${{ steps.version.outputs.release_version }}.pkg
           if-no-files-found: error
           retention-days: 30
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.1-build.${{ github.run_number }}
-          name: 7z v0.1 — Build ${{ github.run_number }}
+          tag_name: v${{ steps.version.outputs.release_version }}
+          name: 7z v${{ steps.version.outputs.release_version }}
           body: |
             Automated 7z-PS4 package build.
 
-            - Package: 7z v0.1.pkg
+            - Package: 7z v${{ steps.version.outputs.release_version }}.pkg
             - Commit: ${{ github.sha }}
-          files: 7z v0.1.pkg
+          files: 7z v${{ steps.version.outputs.release_version }}.pkg
           fail_on_unmatched_files: true
           make_latest: true
