@@ -20,6 +20,7 @@ static const int W=1280,H=720;
 static SDL_Renderer* g=nullptr;
 static int gPad=-1; static uint32_t gPreviousButtons=0;
 static float cursorX=640.0f,cursorY=360.0f;
+static bool mouseClick=false;
 static void logStage(const char* s){FILE*f=fopen("/data/7z-PS4.log","a");if(f){fprintf(f,"%s\n",s);fclose(f);}}
 static void color(Uint8 r,Uint8 gg,Uint8 b){SDL_SetRenderDrawColor(g,r,gg,b,255);}
 static void rect(int x,int y,int w,int h,Uint8 r,Uint8 gg,Uint8 b){color(r,gg,b);SDL_Rect a{x,y,w,h};SDL_RenderFillRect(g,&a);}
@@ -85,7 +86,14 @@ static bool extractArchive(const Archive&a,bool&cancelled,uint64_t&done,uint64_t
  }
  mz_zip_reader_end(&z);return true;
 }
-int main(int argc,char**argv){(void)argc;(void)argv;logStage("ENTRY");if(SDL_Init(SDL_INIT_VIDEO)!=0){logStage("SDL_VIDEO_INIT_FAILED");for(;;)SDL_Delay(1000);}OrbisUserServiceInitializeParams up{};up.priority=ORBIS_KERNEL_PRIO_FIFO_LOWEST;int uid=-1;sceUserServiceInitialize(&up);sceUserServiceGetInitialUser(&uid);scePadInit();int pad=uid>=0?scePadOpen(uid,ORBIS_PAD_PORT_TYPE_STANDARD,0,nullptr):-1;gPad=pad;SDL_Window*w=SDL_CreateWindow("7-Zip PS4",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,W,H,SDL_WINDOW_FULLSCREEN_DESKTOP);if(!w)w=SDL_CreateWindow("7-Zip PS4",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,W,H,SDL_WINDOW_SHOWN);if(!w){logStage("WINDOW_FAILED");for(;;)SDL_Delay(1000);}g=SDL_CreateRenderer(w,-1,SDL_RENDERER_ACCELERATED|SDL_RENDERER_PRESENTVSYNC);if(!g)g=SDL_CreateRenderer(w,-1,0);if(!g){logStage("RENDERER_FAILED");for(;;)SDL_Delay(1000);}SDL_RenderSetLogicalSize(g,W,H);SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY,"1");bool storageReady=ensureDir(ROOT)&&ensureDir(OUT);if(storageReady){DIR*check=opendir(ROOT);if(check)closedir(check);else storageReady=false;}if(!storageReady)logStage("STORAGE_DIRECTORY_CREATE_FAILED");else{logStage("STORAGE_DIRECTORIES_READY");scan();}int sel=0,scroll=0,mode=0;bool running=true;uint32_t prev=0;std::string status="READY";while(running){SDL_Event ev;while(SDL_PollEvent(&ev))if(ev.type==SDL_QUIT)running=false;uint32_t buttons=0;OrbisPadData pd{};if(pad>=0&&scePadReadState(pad,&pd)==0){buttons=pd.buttons;
+int main(int argc,char**argv){(void)argc;(void)argv;logStage("ENTRY");if(SDL_Init(SDL_INIT_VIDEO)!=0){logStage("SDL_VIDEO_INIT_FAILED");for(;;)SDL_Delay(1000);}OrbisUserServiceInitializeParams up{};up.priority=ORBIS_KERNEL_PRIO_FIFO_LOWEST;int uid=-1;sceUserServiceInitialize(&up);sceUserServiceGetInitialUser(&uid);scePadInit();int pad=uid>=0?scePadOpen(uid,ORBIS_PAD_PORT_TYPE_STANDARD,0,nullptr):-1;gPad=pad;SDL_Window*w=SDL_CreateWindow("7-Zip PS4",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,W,H,SDL_WINDOW_FULLSCREEN_DESKTOP);if(!w)w=SDL_CreateWindow("7-Zip PS4",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,W,H,SDL_WINDOW_SHOWN);if(!w){logStage("WINDOW_FAILED");for(;;)SDL_Delay(1000);}g=SDL_CreateRenderer(w,-1,SDL_RENDERER_ACCELERATED|SDL_RENDERER_PRESENTVSYNC);if(!g)g=SDL_CreateRenderer(w,-1,0);if(!g){logStage("RENDERER_FAILED");for(;;)SDL_Delay(1000);}SDL_RenderSetLogicalSize(g,W,H);SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY,"1");bool storageReady=ensureDir(ROOT)&&ensureDir(OUT);if(storageReady){DIR*check=opendir(ROOT);if(check)closedir(check);else storageReady=false;}if(!storageReady)logStage("STORAGE_DIRECTORY_CREATE_FAILED");else{logStage("STORAGE_DIRECTORIES_READY");scan();}int sel=0,scroll=0,mode=0;bool running=true;uint32_t prev=0;std::string status="READY";while(running){SDL_Event ev;mouseClick=false;while(SDL_PollEvent(&ev)){
+  if(ev.type==SDL_QUIT)running=false;
+  else if(ev.type==SDL_MOUSEMOTION){int ww=W,wh=H;SDL_GetWindowSize(w,&ww,&wh);if(ww>0&&wh>0){cursorX=(float)ev.motion.x*W/ww;cursorY=(float)ev.motion.y*H/wh;}}
+  else if(ev.type==SDL_MOUSEBUTTONDOWN&&ev.button.button==SDL_BUTTON_LEFT){int ww=W,wh=H;SDL_GetWindowSize(w,&ww,&wh);if(ww>0&&wh>0){cursorX=(float)ev.button.x*W/ww;cursorY=(float)ev.button.y*H/wh;}mouseClick=true;}
+ }uint32_t buttons=0;OrbisPadData pd{};if(pad>=0&&scePadReadState(pad,&pd)==0){buttons=pd.buttons;
+  // DualShock 4 touch surface: map its 1920x942 coordinate space to the app.
+  if(pd.touch.fingers>0){cursorX=(float)pd.touch.touch[0].x*W/1920.0f;cursorY=(float)pd.touch.touch[0].y*H/942.0f;}
+ 
   int sx=(int)pd.leftStick.x-128,sy=(int)pd.leftStick.y-128;
   if(sx>12||sx< -12)cursorX+=((float)sx/128.0f)*8.0f;
   if(sy>12||sy< -12)cursorY+=((float)sy/128.0f)*8.0f;
@@ -95,7 +103,7 @@ int main(int argc,char**argv){(void)argc;(void)argv;logStage("ENTRY");if(SDL_Ini
  if(mode==0){if(pressed&ORBIS_PAD_BUTTON_DOWN){if(sel<(int)archives.size()-1)sel++;}if(pressed&ORBIS_PAD_BUTTON_UP){if(sel>0)sel--;}
   if(cursorX>=48&&cursorX<=1232&&cursorY>=180&&cursorY<180+(int)archives.size()*56){
    int hover=(int)((cursorY-180)/56)+scroll;
-   if(hover>=0&&hover<(int)archives.size())sel=hover;
+   if(hover>=0&&hover<(int)archives.size())sel=hover;\n  if(mouseClick&&cursorX>=48&&cursorX<=1232&&cursorY>=180&&cursorY<180+8*56&&!archives.empty()){int hit=(int)((cursorY-180)/56)+scroll;if(hit>=0&&hit<(int)archives.size()){sel=hit;mode=1;}}
   }
   if(sel<scroll)scroll=sel;if(sel>=scroll+8)scroll=sel-7;if(pressed&(ORBIS_PAD_BUTTON_UP|ORBIS_PAD_BUTTON_DOWN)){cursorX=90;cursorY=203+(sel-scroll)*56;}if(pressed&ORBIS_PAD_BUTTON_TRIANGLE){storageReady=ensureDir(ROOT)&&ensureDir(OUT);if(storageReady){DIR*check=opendir(ROOT);if(check)closedir(check);else storageReady=false;}if(storageReady){scan();sel=scroll=0;status="READY";}else status="CANNOT CREATE /DATA/7Z";}if(pressed&ORBIS_PAD_BUTTON_CROSS&& !archives.empty())mode=1;if(pressed&ORBIS_PAD_BUTTON_OPTIONS)running=false;if(storageReady)drawList(sel,scroll);else{frame("STORAGE SETUP FAILED","THE APP COULD NOT CREATE ITS DATA FOLDERS");text("EXPECTED FOLDER: /DATA/7Z",80,270,2,170,75,65);text("OUTPUT FOLDER: /DATA/7Z/EXTRACTED",80,325,2,100,112,130);text("CHECK STORAGE ACCESS THEN PRESS TRIANGLE TO RETRY",80,410,1,100,112,130);}}
  else if(mode==1){int c=0;uint64_t t=0;if(inspect(archives[sel],c,t))drawInfo(archives[sel],nullptr,c,t);else{frame("ARCHIVE ERROR","Could not read ZIP central directory.");text("O BACK",80,570,2);}if(pressed&ORBIS_PAD_BUTTON_CIRCLE)mode=0;if(pressed&ORBIS_PAD_BUTTON_CROSS)mode=2;}
