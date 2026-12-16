@@ -1,7 +1,8 @@
 #include <SDL2/SDL.h>
 #include <orbis/Pad.h>
 #include <orbis/UserService.h>
-#include "miniz_zip.h"
+#include <time.h>
+#include "miniz.h"
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
