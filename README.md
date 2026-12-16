@@ -42,14 +42,25 @@ data/7z/
 
 ## 🎮 Controls and workflow
 
-The planned interface is controller-first:
+**Mouse / touchpad**
 
-1. Launch 7-Zip.
-2. Browse the ZIP files found in `data/7z/`.
-3. Select an archive with the DualShock 4.
-4. Extract it into its matching folder under `data/7z/extracted/`.
+- Move the pointer with a USB mouse or the DualShock 4 touchpad. The left stick also moves the on-screen pointer.
+- Hover or single left-click an archive to select it.
+- Double left-click an archive to open its details.
+- Use the mouse wheel to move through the archive list.
+- On the details screen, left-click the **Extract** action to start extraction.
+- Right-click goes back from archive details. During extraction, right-click cancels.
+- Click either mouse button on the result screen to return to the archive list.
 
-The archive browser and extraction flow are still under development.
+**DualShock 4**
+
+- D-pad Up/Down: move selection.
+- Cross: open the selected archive / start extraction.
+- Circle: go back / cancel extraction.
+- Triangle: refresh the archive list.
+- Options: exit the app.
+
+The mouse controls are implemented through SDL mouse events, while controller and touchpad input remain available. USB mouse delivery and touchpad behaviour still require testing on the actual PS4.
 
 ## 🚧 Development status
 
