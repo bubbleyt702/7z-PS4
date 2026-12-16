@@ -19,6 +19,7 @@ static const char* OUT="/data/7z/extracted";
 static const int W=1280,H=720;
 static SDL_Renderer* g=nullptr;
 static int gPad=-1; static uint32_t gPreviousButtons=0;
+static float cursorX=640.0f,cursorY=360.0f;
 static void logStage(const char* s){FILE*f=fopen("/data/7z-PS4.log","a");if(f){fprintf(f,"%s\n",s);fclose(f);}}
 static void color(Uint8 r,Uint8 gg,Uint8 b){SDL_SetRenderDrawColor(g,r,gg,b,255);}
 static void rect(int x,int y,int w,int h,Uint8 r,Uint8 gg,Uint8 b){color(r,gg,b);SDL_Rect a{x,y,w,h};SDL_RenderFillRect(g,&a);}
@@ -39,6 +40,22 @@ static void scan(){archives.clear();DIR*d=opendir(ROOT);if(!d)return;dirent*e;wh
 static std::string sizeText(uint64_t n){char b[64];if(n>=1073741824ULL)snprintf(b,sizeof(b),"%.2f GB",n/1073741824.0);else if(n>=1048576)snprintf(b,sizeof(b),"%.2f MB",n/1048576.0);else if(n>=1024)snprintf(b,sizeof(b),"%.1f KB",n/1024.0);else snprintf(b,sizeof(b),"%llu B",(unsigned long long)n);return b;}
 static bool safeName(std::string n){std::replace(n.begin(),n.end(),'\\','/');if(n.empty()||n[0]=='/'||n.find(':')!=std::string::npos)return false;size_t p=0;while(p<=n.size()){size_t q=n.find('/',p);std::string part=n.substr(p,q==std::string::npos?std::string::npos:q-p);if(part==".."||part==".")return false;if(q==std::string::npos)break;p=q+1;}return true;}
 static void frame(const std::string&title,const std::string&sub){rect(0,0,1280,720,244,247,251);rect(0,0,W,76,255,255,255);rect(0,74,W,2,222,228,236);text("7-ZIP",48,24,4,30,92,170);text(title,300,27,2,42,56,75);text(sub,48,105,2,112,126,144);rect(48,660,1184,1,220,226,234);text("X SELECT    O BACK    UP/DOWN NAVIGATE    OPTIONS EXIT",48,680,1,105,118,135);}
+static void drawCursor(){
+ // Windows-style white arrow with a dark outline, rendered by SDL.
+ static const SDL_Point outlinePts[]={{0,0},{0,23},{6,17},{10,26},{14,24},{10,15},{19,15},{0,0}};
+ color(18,24,32);
+ SDL_Point p[8];
+ for(int i=0;i<8;i++){p[i].x=(int)cursorX+outlinePts[i].x;p[i].y=(int)cursorY+outlinePts[i].y;}
+ SDL_RenderDrawLines(g,p,8);
+ // White interior, leaving a one-pixel dark border.
+ for(int y=2;y<=21;y++){
+  int width=(y<=14)?(y+1):((y<=16)?(16-(y-14)*4):7);
+  if(width>1) {color(255,255,255);SDL_RenderDrawLine(g,(int)cursorX+1,(int)cursorY+y,(int)cursorX+width-1,(int)cursorY+y);}
+ }
+ color(18,24,32);
+ SDL_RenderDrawLine(g,(int)cursorX+6,(int)cursorY+18,(int)cursorX+10,(int)cursorY+25);
+ SDL_RenderDrawLine(g,(int)cursorX+9,(int)cursorY+16,(int)cursorX+13,(int)cursorY+24);
+}
 static void drawList(int selected,int scroll){frame("ARCHIVE BROWSER","/DATA/7Z  -  ZIP ARCHIVES");text(std::to_string(archives.size())+" ARCHIVE(S) FOUND",48,145,1,95,112,135);if(archives.empty()){text("NO ZIP FILES FOUND",80,300,3,75,91,112);text("PLACE .ZIP FILES IN /DATA/7Z",80,345,2,120,133,150);}for(int i=scroll;i<(int)archives.size()&&i<scroll+8;i++){int y=180+(i-scroll)*56;bool active=i==selected;rect(48,y,1184,46,active?224:255,active?239:249,active?252:255);if(active)rect(48,y,5,46,38,126,211);text(archives[i].name,72,y+15,2,active?24:55,active?91:69,active?151:88);text(sizeText(archives[i].bytes),1030,y+16,1,120,132,148);}}
 static void drawInfo(const Archive&a,mz_zip_archive_file_stat*dummy,int count,uint64_t total){(void)dummy;frame("ARCHIVE DETAILS",a.name);text("FILE SIZE",80,230,1,115,128,145);text(sizeText(a.bytes),80,260,3,35,87,150);text("ENTRIES",500,230,1,115,128,145);text(std::to_string(count),500,260,3,35,87,150);text("UNCOMPRESSED SIZE",80,350,1,115,128,145);text(sizeText(total),80,380,3,35,87,150);text("OUTPUT: /DATA/7Z/EXTRACTED/"+baseName(a.name),80,475,1,80,97,117);text("X EXTRACT     O BACK",80,570,2,30,104,180);}
 static bool inspect(const Archive&a,int&count,uint64_t&total){mz_zip_archive z{};if(!mz_zip_reader_init_file(&z,a.path.c_str(),0))return false;count=(int)mz_zip_reader_get_num_files(&z);total=0;for(int i=0;i<count;i++){mz_zip_archive_file_stat st{};if(mz_zip_reader_file_stat(&z,i,&st))total+=st.m_uncomp_size;}mz_zip_reader_end(&z);return true;}
@@ -68,10 +85,21 @@ static bool extractArchive(const Archive&a,bool&cancelled,uint64_t&done,uint64_t
  }
  mz_zip_reader_end(&z);return true;
 }
-int main(int argc,char**argv){(void)argc;(void)argv;logStage("ENTRY");if(SDL_Init(SDL_INIT_VIDEO)!=0){logStage("SDL_VIDEO_INIT_FAILED");for(;;)SDL_Delay(1000);}OrbisUserServiceInitializeParams up{};up.priority=ORBIS_KERNEL_PRIO_FIFO_LOWEST;int uid=-1;sceUserServiceInitialize(&up);sceUserServiceGetInitialUser(&uid);scePadInit();int pad=uid>=0?scePadOpen(uid,ORBIS_PAD_PORT_TYPE_STANDARD,0,nullptr):-1;gPad=pad;SDL_Window*w=SDL_CreateWindow("7-Zip PS4",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,W,H,SDL_WINDOW_FULLSCREEN_DESKTOP);if(!w)w=SDL_CreateWindow("7-Zip PS4",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,W,H,SDL_WINDOW_SHOWN);if(!w){logStage("WINDOW_FAILED");for(;;)SDL_Delay(1000);}g=SDL_CreateRenderer(w,-1,SDL_RENDERER_ACCELERATED|SDL_RENDERER_PRESENTVSYNC);if(!g)g=SDL_CreateRenderer(w,-1,0);if(!g){logStage("RENDERER_FAILED");for(;;)SDL_Delay(1000);}SDL_RenderSetLogicalSize(g,W,H);SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY,"1");bool storageReady=ensureDir(ROOT)&&ensureDir(OUT);if(storageReady){DIR*check=opendir(ROOT);if(check)closedir(check);else storageReady=false;}if(!storageReady)logStage("STORAGE_DIRECTORY_CREATE_FAILED");else{logStage("STORAGE_DIRECTORIES_READY");scan();}int sel=0,scroll=0,mode=0;bool running=true;uint32_t prev=0;std::string status="READY";while(running){SDL_Event ev;while(SDL_PollEvent(&ev))if(ev.type==SDL_QUIT)running=false;uint32_t buttons=0;OrbisPadData pd{};if(pad>=0&&scePadReadState(pad,&pd)==0)buttons=pd.buttons;uint32_t pressed=buttons&~prev;prev=buttons;
- if(mode==0){if(pressed&ORBIS_PAD_BUTTON_DOWN){if(sel<(int)archives.size()-1)sel++;}if(pressed&ORBIS_PAD_BUTTON_UP){if(sel>0)sel--;}if(sel<scroll)scroll=sel;if(sel>=scroll+8)scroll=sel-7;if(pressed&ORBIS_PAD_BUTTON_TRIANGLE){storageReady=ensureDir(ROOT)&&ensureDir(OUT);if(storageReady){DIR*check=opendir(ROOT);if(check)closedir(check);else storageReady=false;}if(storageReady){scan();sel=scroll=0;status="READY";}else status="CANNOT CREATE /DATA/7Z";}if(pressed&ORBIS_PAD_BUTTON_CROSS&& !archives.empty())mode=1;if(pressed&ORBIS_PAD_BUTTON_OPTIONS)running=false;if(storageReady)drawList(sel,scroll);else{frame("STORAGE SETUP FAILED","THE APP COULD NOT CREATE ITS DATA FOLDERS");text("EXPECTED FOLDER: /DATA/7Z",80,270,2,170,75,65);text("OUTPUT FOLDER: /DATA/7Z/EXTRACTED",80,325,2,100,112,130);text("CHECK STORAGE ACCESS THEN PRESS TRIANGLE TO RETRY",80,410,1,100,112,130);}}
+int main(int argc,char**argv){(void)argc;(void)argv;logStage("ENTRY");if(SDL_Init(SDL_INIT_VIDEO)!=0){logStage("SDL_VIDEO_INIT_FAILED");for(;;)SDL_Delay(1000);}OrbisUserServiceInitializeParams up{};up.priority=ORBIS_KERNEL_PRIO_FIFO_LOWEST;int uid=-1;sceUserServiceInitialize(&up);sceUserServiceGetInitialUser(&uid);scePadInit();int pad=uid>=0?scePadOpen(uid,ORBIS_PAD_PORT_TYPE_STANDARD,0,nullptr):-1;gPad=pad;SDL_Window*w=SDL_CreateWindow("7-Zip PS4",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,W,H,SDL_WINDOW_FULLSCREEN_DESKTOP);if(!w)w=SDL_CreateWindow("7-Zip PS4",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,W,H,SDL_WINDOW_SHOWN);if(!w){logStage("WINDOW_FAILED");for(;;)SDL_Delay(1000);}g=SDL_CreateRenderer(w,-1,SDL_RENDERER_ACCELERATED|SDL_RENDERER_PRESENTVSYNC);if(!g)g=SDL_CreateRenderer(w,-1,0);if(!g){logStage("RENDERER_FAILED");for(;;)SDL_Delay(1000);}SDL_RenderSetLogicalSize(g,W,H);SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY,"1");bool storageReady=ensureDir(ROOT)&&ensureDir(OUT);if(storageReady){DIR*check=opendir(ROOT);if(check)closedir(check);else storageReady=false;}if(!storageReady)logStage("STORAGE_DIRECTORY_CREATE_FAILED");else{logStage("STORAGE_DIRECTORIES_READY");scan();}int sel=0,scroll=0,mode=0;bool running=true;uint32_t prev=0;std::string status="READY";while(running){SDL_Event ev;while(SDL_PollEvent(&ev))if(ev.type==SDL_QUIT)running=false;uint32_t buttons=0;OrbisPadData pd{};if(pad>=0&&scePadReadState(pad,&pd)==0){buttons=pd.buttons;
+  int sx=(int)pd.leftStick.x-128,sy=(int)pd.leftStick.y-128;
+  if(sx>12||sx< -12)cursorX+=((float)sx/128.0f)*8.0f;
+  if(sy>12||sy< -12)cursorY+=((float)sy/128.0f)*8.0f;
+  if(cursorX<0)cursorX=0;if(cursorX>W-20)cursorX=W-20;
+  if(cursorY<0)cursorY=0;if(cursorY>H-28)cursorY=H-28;
+ }uint32_t pressed=buttons&~prev;prev=buttons;
+ if(mode==0){if(pressed&ORBIS_PAD_BUTTON_DOWN){if(sel<(int)archives.size()-1)sel++;}if(pressed&ORBIS_PAD_BUTTON_UP){if(sel>0)sel--;}
+  if(cursorX>=48&&cursorX<=1232&&cursorY>=180&&cursorY<180+(int)archives.size()*56){
+   int hover=(int)((cursorY-180)/56)+scroll;
+   if(hover>=0&&hover<(int)archives.size())sel=hover;
+  }
+  if(sel<scroll)scroll=sel;if(sel>=scroll+8)scroll=sel-7;if(pressed&ORBIS_PAD_BUTTON_TRIANGLE){storageReady=ensureDir(ROOT)&&ensureDir(OUT);if(storageReady){DIR*check=opendir(ROOT);if(check)closedir(check);else storageReady=false;}if(storageReady){scan();sel=scroll=0;status="READY";}else status="CANNOT CREATE /DATA/7Z";}if(pressed&ORBIS_PAD_BUTTON_CROSS&& !archives.empty())mode=1;if(pressed&ORBIS_PAD_BUTTON_OPTIONS)running=false;if(storageReady)drawList(sel,scroll);else{frame("STORAGE SETUP FAILED","THE APP COULD NOT CREATE ITS DATA FOLDERS");text("EXPECTED FOLDER: /DATA/7Z",80,270,2,170,75,65);text("OUTPUT FOLDER: /DATA/7Z/EXTRACTED",80,325,2,100,112,130);text("CHECK STORAGE ACCESS THEN PRESS TRIANGLE TO RETRY",80,410,1,100,112,130);}}
  else if(mode==1){int c=0;uint64_t t=0;if(inspect(archives[sel],c,t))drawInfo(archives[sel],nullptr,c,t);else{frame("ARCHIVE ERROR","Could not read ZIP central directory.");text("O BACK",80,570,2);}if(pressed&ORBIS_PAD_BUTTON_CIRCLE)mode=0;if(pressed&ORBIS_PAD_BUTTON_CROSS)mode=2;}
  else if(mode==2){bool cancelled=false;uint64_t done=0,total=0;int count=0;inspect(archives[sel],count,total);int fileDone=0;gPreviousButtons=buttons;bool ok=extractArchive(archives[sel],cancelled,done,total,fileDone,count);status=ok?"EXTRACTION COMPLETE":(cancelled?"EXTRACTION CANCELLED":"EXTRACTION FAILED / DESTINATION EXISTS");mode=3;}
  else {frame("EXTRACTION RESULT",archives[sel].name);text(status,80,300,2,status=="EXTRACTION COMPLETE"?35:170,status=="EXTRACTION COMPLETE"?130:80,70);text("OUTPUT: /DATA/7Z/EXTRACTED/"+baseName(archives[sel].name),80,380,1,90,105,125);text("X OR O TO CONTINUE",80,570,2,35,100,170);if(pressed&(ORBIS_PAD_BUTTON_CROSS|ORBIS_PAD_BUTTON_CIRCLE))mode=0;}
- SDL_RenderPresent(g);SDL_Delay(16);}
+ drawCursor();SDL_RenderPresent(g);SDL_Delay(16);}
  if(pad>=0)scePadClose(pad);SDL_DestroyRenderer(g);SDL_DestroyWindow(w);SDL_Quit();for(;;)SDL_Delay(1000);return 0;}
