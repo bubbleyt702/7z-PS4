@@ -16,14 +16,14 @@
 
 static const char* ROOT="/data/7z";
 static const char* OUT="/data/7z/extracted";
-static const int W=1920,H=1080;\nstatic const float UI_SCALE=1.5f;
+static const int W=1280,H=720;
 static SDL_Renderer* g=nullptr;
 static int gPad=-1; static uint32_t gPreviousButtons=0;
 static void logStage(const char* s){FILE*f=fopen("/data/7z-PS4.log","a");if(f){fprintf(f,"%s\n",s);fclose(f);}}
 static void color(Uint8 r,Uint8 gg,Uint8 b){SDL_SetRenderDrawColor(g,r,gg,b,255);}
-static void rect(int x,int y,int w,int h,Uint8 r,Uint8 gg,Uint8 b){color(r,gg,b);SDL_Rect a{(int)(x*UI_SCALE),(int)(y*UI_SCALE),(int)(w*UI_SCALE),(int)(h*UI_SCALE)};SDL_RenderFillRect(g,&a);}
-static void outline(int x,int y,int w,int h,Uint8 r,Uint8 gg,Uint8 b){color(r,gg,b);SDL_Rect a{(int)(x*UI_SCALE),(int)(y*UI_SCALE),(int)(w*UI_SCALE),(int)(h*UI_SCALE)};SDL_RenderDrawRect(g,&a);}
-static void line(int x,int y,int x2,int y2,Uint8 r,Uint8 gg,Uint8 b){color(r,gg,b);SDL_RenderDrawLine(g,(int)(x*UI_SCALE),(int)(y*UI_SCALE),(int)(x2*UI_SCALE),(int)(y2*UI_SCALE));}
+static void rect(int x,int y,int w,int h,Uint8 r,Uint8 gg,Uint8 b){color(r,gg,b);SDL_Rect a{x,y,w,h};SDL_RenderFillRect(g,&a);}
+static void outline(int x,int y,int w,int h,Uint8 r,Uint8 gg,Uint8 b){color(r,gg,b);SDL_Rect a{x,y,w,h};SDL_RenderDrawRect(g,&a);}
+static void line(int x,int y,int x2,int y2,Uint8 r,Uint8 gg,Uint8 b){color(r,gg,b);SDL_RenderDrawLine(g,x,y,x2,y2);}
 static void text(const std::string&s,int x,int y,int scale,Uint8 r=40,Uint8 gg=55,Uint8 b=75){
  // Compact built-in 5x7 bitmap font; no external font dependency.
  static const char* chars=" ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-_/:()%+";
