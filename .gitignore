@@ -1,0 +1,26 @@
+# Build outputs
+/build/
+/*.pkg
+/*.gp4
+/eboot.bin
+/sce_sys/param.sfo
+/sce_sys/icon0.png
+/sce_sys/about/right.sprx
+/sce_module/*.prx
+
+# Local toolchain and generated files
+/oo/
+/toolchain/
+/SDL2.tar.gz
+/oo.tar.gz
+/pkg-entries.txt
+/extracted/
+*.o
+*.elf
+*.oelf
+
+# Editor / OS files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
