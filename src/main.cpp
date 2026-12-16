@@ -1,5 +1,7 @@
 #include <SDL2/SDL.h>
 #include <orbis/Pad.h>
+#include <orbis/Sysmodule.h>
+#include <orbis/libkernel.h>
 #include <orbis/UserService.h>
 #include <time.h>
 #include "miniz.h"
@@ -22,6 +24,70 @@ static int gPad=-1; static uint32_t gPreviousButtons=0;
 static float cursorX=640.0f,cursorY=360.0f;
 static bool mouseClick=false,mouseDoubleClick=false,mouseRightClick=false;
 static int mouseWheel=0;
+
+// Native PS4 USB mouse support. SDL mouse events remain as a fallback.
+struct UsbMouseData {
+ uint64_t timestamp;
+ bool connected;
+ uint32_t buttons;
+ int32_t x,y,wheel,tilt;
+ uint8_t reserve[8];
+};
+struct UsbMouseOpenParam { uint8_t flag; uint8_t reserve[7]; };
+static int gUsbMouse=-1;
+static int32_t (*gMouseRead)(int32_t,UsbMouseData*,int32_t)=nullptr;
+static uint32_t gUsbMouseButtons=0;
+static uint32_t gLastUsbClick=0;
+static void initUsbMouse(int user){
+ int rc=sceSysmoduleLoadModule(ORBIS_SYSMODULE_MOUSE);
+ const char* word=sceKernelGetFsSandboxRandomWord();
+ char path[160]={0};
+ int module=-1;
+ if(word && *word){
+  snprintf(path,sizeof(path),"/%s/common/lib/libSceMouse.sprx",word);
+  module=(int)sceKernelLoadStartModule(path,0,nullptr,0,nullptr,nullptr);
+  if(module<0){snprintf(path,sizeof(path),"/%s/priv/lib/libSceMouse.sprx",word);module=(int)sceKernelLoadStartModule(path,0,nullptr,0,nullptr,nullptr);}
+ }
+ if(module<0){snprintf(path,sizeof(path),"/system/common/lib/libSceMouse.sprx");module=(int)sceKernelLoadStartModule(path,0,nullptr,0,nullptr,nullptr);}
+ void* initFn=nullptr;void* openFn=nullptr;void* readFn=nullptr;
+ if(module>=0){
+  sceKernelDlsym(module,"sceMouseInit",&initFn);
+  sceKernelDlsym(module,"sceMouseOpen",&openFn);
+  sceKernelDlsym(module,"sceMouseRead",&readFn);
+ }
+ if(!initFn||!openFn||!readFn){logStage("USB_MOUSE_API_UNAVAILABLE");return;}
+ auto mouseInit=(int32_t(*)())initFn;
+ auto mouseOpen=(int32_t(*)(int32_t,int32_t,int32_t,UsbMouseOpenParam*))openFn;
+ gMouseRead=(int32_t(*)(int32_t,UsbMouseData*,int32_t))readFn;
+ int initResult=mouseInit();
+ UsbMouseOpenParam param{1,{0}};
+ gUsbMouse=mouseOpen(user,0,0,&param);
+ if(gUsbMouse<0){gMouseRead=nullptr;logStage("USB_MOUSE_OPEN_FAILED");return;}
+ logStage("USB_MOUSE_READY");
+ (void)rc;(void)initResult;
+}
+static void pollUsbMouse(){
+ if(gUsbMouse<0||!gMouseRead)return;
+ UsbMouseData samples[16]{};
+ int got=gMouseRead(gUsbMouse,samples,16);
+ if(got<0)return;
+ if(got>16)got=16;
+ for(int i=0;i<got;i++){
+  const UsbMouseData&s=samples[i];
+  if(!s.connected)continue;
+  cursorX+=s.x;cursorY+=s.y;
+  if(s.wheel)mouseWheel+=s.wheel;
+  uint32_t changed=s.buttons^gUsbMouseButtons;
+  if(changed&1u && (s.buttons&1u)){
+   mouseClick=true;
+   uint32_t now=SDL_GetTicks();
+   if(gLastUsbClick && now-gLastUsbClick<350)mouseDoubleClick=true;
+   gLastUsbClick=now;
+  }
+  if(changed&2u && (s.buttons&2u))mouseRightClick=true;
+  gUsbMouseButtons=s.buttons;
+ }
+}
 static void logStage(const char* s){FILE*f=fopen("/data/7z-PS4.log","a");if(f){fprintf(f,"%s\n",s);fclose(f);}}
 static void color(Uint8 r,Uint8 gg,Uint8 b){SDL_SetRenderDrawColor(g,r,gg,b,255);}
 static void rect(int x,int y,int w,int h,Uint8 r,Uint8 gg,Uint8 b){color(r,gg,b);SDL_Rect a{x,y,w,h};SDL_RenderFillRect(g,&a);}
@@ -87,7 +153,7 @@ static bool extractArchive(const Archive&a,bool&cancelled,uint64_t&done,uint64_t
  }
  mz_zip_reader_end(&z);return true;
 }
-int main(int argc,char**argv){(void)argc;(void)argv;logStage("ENTRY");if(SDL_Init(SDL_INIT_VIDEO)!=0){logStage("SDL_VIDEO_INIT_FAILED");for(;;)SDL_Delay(1000);}OrbisUserServiceInitializeParams up{};up.priority=ORBIS_KERNEL_PRIO_FIFO_LOWEST;int uid=-1;sceUserServiceInitialize(&up);sceUserServiceGetInitialUser(&uid);scePadInit();int pad=uid>=0?scePadOpen(uid,ORBIS_PAD_PORT_TYPE_STANDARD,0,nullptr):-1;gPad=pad;SDL_Window*w=SDL_CreateWindow("7-Zip PS4",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,W,H,SDL_WINDOW_FULLSCREEN_DESKTOP);if(!w)w=SDL_CreateWindow("7-Zip PS4",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,W,H,SDL_WINDOW_SHOWN);if(!w){logStage("WINDOW_FAILED");for(;;)SDL_Delay(1000);}g=SDL_CreateRenderer(w,-1,SDL_RENDERER_ACCELERATED|SDL_RENDERER_PRESENTVSYNC);if(!g)g=SDL_CreateRenderer(w,-1,0);if(!g){logStage("RENDERER_FAILED");for(;;)SDL_Delay(1000);}SDL_RenderSetLogicalSize(g,W,H);SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY,"1");bool storageReady=ensureDir(ROOT)&&ensureDir(OUT);if(storageReady){DIR*check=opendir(ROOT);if(check)closedir(check);else storageReady=false;}if(!storageReady)logStage("STORAGE_DIRECTORY_CREATE_FAILED");else{logStage("STORAGE_DIRECTORIES_READY");scan();}int sel=0,scroll=0,mode=0;bool running=true;uint32_t prev=0;std::string status="READY";while(running){SDL_Event ev;mouseClick=false;mouseDoubleClick=false;mouseRightClick=false;mouseWheel=0;while(SDL_PollEvent(&ev)){
+int main(int argc,char**argv){(void)argc;(void)argv;logStage("ENTRY");if(SDL_Init(SDL_INIT_VIDEO)!=0){logStage("SDL_VIDEO_INIT_FAILED");for(;;)SDL_Delay(1000);}OrbisUserServiceInitializeParams up{};up.priority=ORBIS_KERNEL_PRIO_FIFO_LOWEST;int uid=-1;sceUserServiceInitialize(&up);sceUserServiceGetInitialUser(&uid);scePadInit();int pad=uid>=0?scePadOpen(uid,ORBIS_PAD_PORT_TYPE_STANDARD,0,nullptr):-1;gPad=pad;initUsbMouse(uid);SDL_Window*w=SDL_CreateWindow("7-Zip PS4",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,W,H,SDL_WINDOW_FULLSCREEN_DESKTOP);if(!w)w=SDL_CreateWindow("7-Zip PS4",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,W,H,SDL_WINDOW_SHOWN);if(!w){logStage("WINDOW_FAILED");for(;;)SDL_Delay(1000);}g=SDL_CreateRenderer(w,-1,SDL_RENDERER_ACCELERATED|SDL_RENDERER_PRESENTVSYNC);if(!g)g=SDL_CreateRenderer(w,-1,0);if(!g){logStage("RENDERER_FAILED");for(;;)SDL_Delay(1000);}SDL_RenderSetLogicalSize(g,W,H);SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY,"1");bool storageReady=ensureDir(ROOT)&&ensureDir(OUT);if(storageReady){DIR*check=opendir(ROOT);if(check)closedir(check);else storageReady=false;}if(!storageReady)logStage("STORAGE_DIRECTORY_CREATE_FAILED");else{logStage("STORAGE_DIRECTORIES_READY");scan();}int sel=0,scroll=0,mode=0;bool running=true;uint32_t prev=0;std::string status="READY";while(running){SDL_Event ev;mouseClick=false;mouseDoubleClick=false;mouseRightClick=false;mouseWheel=0;while(SDL_PollEvent(&ev)){
   if(ev.type==SDL_QUIT)running=false;
   else if(ev.type==SDL_MOUSEMOTION){int ww=W,wh=H;SDL_GetWindowSize(w,&ww,&wh);if(ww>0&&wh>0){cursorX=(float)ev.motion.x*W/ww;cursorY=(float)ev.motion.y*H/wh;}}
   else if(ev.type==SDL_MOUSEBUTTONDOWN&&(ev.button.button==SDL_BUTTON_LEFT||ev.button.button==SDL_BUTTON_RIGHT)){int ww=W,wh=H;SDL_GetWindowSize(w,&ww,&wh);if(ww>0&&wh>0){cursorX=(float)ev.button.x*W/ww;cursorY=(float)ev.button.y*H/wh;}if(ev.button.button==SDL_BUTTON_LEFT){mouseClick=true;if(ev.button.clicks>=2)mouseDoubleClick=true;}else mouseRightClick=true;}
@@ -101,7 +167,7 @@ int main(int argc,char**argv){(void)argc;(void)argv;logStage("ENTRY");if(SDL_Ini
   if(sy>12||sy< -12)cursorY+=((float)sy/128.0f)*8.0f;
   if(cursorX<0)cursorX=0;if(cursorX>W-20)cursorX=W-20;
   if(cursorY<0)cursorY=0;if(cursorY>H-28)cursorY=H-28;
- }uint32_t pressed=buttons&~prev;prev=buttons;
+ }pollUsbMouse();if(cursorX<0)cursorX=0;if(cursorX>W-20)cursorX=W-20;if(cursorY<0)cursorY=0;if(cursorY>H-28)cursorY=H-28;uint32_t pressed=buttons&~prev;prev=buttons;
  if(mode==0){if(pressed&ORBIS_PAD_BUTTON_DOWN){if(sel<(int)archives.size()-1)sel++;}if(pressed&ORBIS_PAD_BUTTON_UP){if(sel>0)sel--;}
   if(cursorX>=48&&cursorX<=1232&&cursorY>=180&&cursorY<180+(int)archives.size()*56){
    int hover=(int)((cursorY-180)/56)+scroll;
