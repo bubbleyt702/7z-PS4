@@ -3,6 +3,7 @@
 #include <orbis/UserService.h>
 #include "miniz_zip.h"
 #include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
