@@ -24,6 +24,7 @@ static int gPad=-1; static uint32_t gPreviousButtons=0;
 static float cursorX=640.0f,cursorY=360.0f;
 static bool mouseClick=false,mouseDoubleClick=false,mouseRightClick=false;
 static int mouseWheel=0;
+static void logStage(const char* s);
 
 // Native PS4 USB mouse support. SDL mouse events remain as a fallback.
 struct UsbMouseData {
