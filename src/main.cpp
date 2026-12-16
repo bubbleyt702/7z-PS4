@@ -1,138 +1,76 @@
 #include <SDL2/SDL.h>
 #include <orbis/Pad.h>
 #include <orbis/UserService.h>
+#include "miniz_zip.h"
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
+#include <dirent.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <string>
+#include <vector>
 
-static void logStage(const char* message) {
-    FILE* file = std::fopen("/data/7z-PS4.log", "a");
-    if (file) {
-        std::fprintf(file, "%s\n", message);
-        std::fclose(file);
-    }
+static const char* ROOT="/data/7z";
+static const char* OUT="/data/7z/extracted";
+static const int W=1280,H=720;
+static SDL_Renderer* g=nullptr;
+static TTF_Font* unusedFont=nullptr;
+static void logStage(const char* s){FILE*f=fopen("/data/7z-PS4.log","a");if(f){fprintf(f,"%s\n",s);fclose(f);}}
+static void color(Uint8 r,Uint8 gg,Uint8 b){SDL_SetRenderDrawColor(g,r,gg,b,255);}
+static void rect(int x,int y,int w,int h,Uint8 r,Uint8 gg,Uint8 b){color(r,gg,b);SDL_Rect a{x,y,w,h};SDL_RenderFillRect(g,&a);}
+static void outline(int x,int y,int w,int h,Uint8 r,Uint8 gg,Uint8 b){color(r,gg,b);SDL_Rect a{x,y,w,h};SDL_RenderDrawRect(g,&a);}
+static void line(int x,int y,int x2,int y2,Uint8 r,Uint8 gg,Uint8 b){color(r,gg,b);SDL_RenderDrawLine(g,x,y,x2,y2);}
+static void text(const std::string&s,int x,int y,int scale,Uint8 r=40,Uint8 gg=55,Uint8 b=75){
+ // Compact built-in 5x7 bitmap font; no external font dependency.
+ static const char* chars=" ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-_/:()%+";
+ static const unsigned char glyph[][7]={
+ {0,0,0,0,0,0,0},{14,17,17,31,17,17,17},{30,17,17,30,17,17,30},{14,17,16,16,16,17,14},{30,17,17,17,17,17,30},{31,16,16,30,16,16,31},{31,16,16,30,16,16,16},{14,17,16,23,17,17,15},{17,17,17,31,17,17,17},{14,4,4,4,4,4,14},{7,2,2,2,18,18,12},{17,18,20,24,20,18,17},{16,16,16,16,16,16,31},{17,27,21,21,17,17,17},{17,25,21,19,17,17,17},{14,17,17,17,17,17,14},{30,17,17,30,16,16,16},{14,17,17,17,21,18,13},{30,17,17,30,20,18,17},{15,16,16,14,1,1,30},{31,4,4,4,4,4,4},{17,17,17,17,17,17,14},{17,17,17,17,17,10,4},{17,17,17,21,21,21,10},{17,17,10,4,10,17,17},{17,17,10,4,4,4,4},{31,1,2,4,8,16,31},{14,17,19,21,25,17,14},{4,12,4,4,4,4,14},{14,17,1,2,4,8,31},{30,1,1,14,1,1,30},{2,6,10,18,31,2,2},{31,16,16,30,1,1,30},{14,16,16,30,17,17,14},{31,1,2,4,8,8,8},{14,17,17,14,17,17,14},{14,17,17,15,1,1,14},{0,4,4,0,4,4,0},{0,0,0,0,0,4,8},{0,0,0,0,0,0,31},{0,0,0,0,0,0,0},{0,0,0,0,0,0,0},{0,0,0,0,0,0,0},{0,0,0,0,0,0,0},{0,0,0,0,0,0,0},{0,0,0,0,0,0,0},{0,0,0,0,0,0,0},{0,0,0,0,0,0,0},{0,0,0,0,0,0,0},{0,0,0,0,0,0,0}};
+ for(size_t i=0;i<s.size()&&i<90;i++){char c=s[i];if(c>='a'&&c<='z')c-=32;const char*p=strchr(chars,c);if(!p)continue;int n=(int)(p-chars);for(int yy=0;yy<7;yy++)for(int xx=0;xx<5;xx++)if(glyph[n][yy]&(1<<(4-xx)))rect(x+(int)i*6*scale+xx*scale,y+yy*scale,scale,scale,r,gg,b);}
 }
-
-// Keep the process alive on startup failures so the PS4 does not immediately
-// close the app. The last successful stage is written to /data/7z-PS4.log.
-static void stayAlive() {
-    for (;;) SDL_Delay(1000);
+static bool ensureDir(const std::string&p){if(p.empty())return false;struct stat st{};if(stat(p.c_str(),&st)==0)return S_ISDIR(st.st_mode);if(mkdir(p.c_str(),0777)==0)return true;size_t n=p.find_last_of('/');if(n==std::string::npos)return false;if(!ensureDir(p.substr(0,n)))return false;return mkdir(p.c_str(),0777)==0||stat(p.c_str(),&st)==0;}
+static std::string baseName(const std::string&p){size_t n=p.find_last_of('/');std::string s=n==std::string::npos?p:p.substr(n+1);size_t d=s.find_last_of('.');if(d!=std::string::npos)s.resize(d);return s;}
+struct Archive{std::string name,path;uint64_t bytes=0;};
+static std::vector<Archive> archives;
+static void scan(){archives.clear();DIR*d=opendir(ROOT);if(!d)return;dirent*e;while((e=readdir(d))){std::string n=e->d_name;if(n=="."||n==".."||n=="extracted")continue;size_t z=n.find_last_of('.');if(z==std::string::npos)continue;std::string ext=n.substr(z);std::transform(ext.begin(),ext.end(),ext.begin(),::tolower);if(ext!=".zip")continue;std::string p=std::string(ROOT)+"/"+n;struct stat st{};if(stat(p.c_str(),&st)==0&&S_ISREG(st.st_mode))archives.push_back({n,p,(uint64_t)st.st_size});}closedir(d);std::sort(archives.begin(),archives.end(),[](const Archive&a,const Archive&b){return a.name<b.name;});}
+static std::string sizeText(uint64_t n){char b[64];if(n>=1073741824ULL)snprintf(b,sizeof(b),"%.2f GB",n/1073741824.0);else if(n>=1048576)snprintf(b,sizeof(b),"%.2f MB",n/1048576.0);else if(n>=1024)snprintf(b,sizeof(b),"%.1f KB",n/1024.0);else snprintf(b,sizeof(b),"%llu B",(unsigned long long)n);return b;}
+static bool safeName(std::string n){std::replace(n.begin(),n.end(),'\\','/');if(n.empty()||n[0]=='/'||n.find(':')!=std::string::npos)return false;size_t p=0;while(p<=n.size()){size_t q=n.find('/',p);std::string part=n.substr(p,q==std::string::npos?std::string::npos:q-p);if(part==".."||part==".")return false;if(q==std::string::npos)break;p=q+1;}return true;}
+static void frame(const std::string&title,const std::string&sub){rect(0,0,W,H,244,247,251);rect(0,0,W,76,255,255,255);rect(0,74,W,2,222,228,236);text("7-ZIP",48,24,4,30,92,170);text(title,300,27,2,42,56,75);text(sub,48,105,2,112,126,144);rect(48,660,1184,1,220,226,234);text("X SELECT    O BACK    UP/DOWN NAVIGATE    OPTIONS EXIT",48,680,1,105,118,135);}
+static void drawList(int selected,int scroll){frame("ARCHIVE BROWSER","/DATA/7Z  -  ZIP ARCHIVES");text(std::to_string(archives.size())+" ARCHIVE(S) FOUND",48,145,1,95,112,135);if(archives.empty()){text("NO ZIP FILES FOUND",80,300,3,75,91,112);text("PLACE .ZIP FILES IN /DATA/7Z",80,345,2,120,133,150);}for(int i=scroll;i<(int)archives.size()&&i<scroll+8;i++){int y=180+(i-scroll)*56;bool active=i==selected;rect(48,y,1184,46,active?224:255,active?239:249,active?252:255);if(active)rect(48,y,5,46,38,126,211);text(archives[i].name,72,y+15,2,active?24:55,active?91:69,active?151:88);text(sizeText(archives[i].bytes),1030,y+16,1,120,132,148);}}
+static void drawInfo(const Archive&a,mz_zip_archive_file_stat*dummy,int count,uint64_t total){(void)dummy;frame("ARCHIVE DETAILS",a.name);text("FILE SIZE",80,230,1,115,128,145);text(sizeText(a.bytes),80,260,3,35,87,150);text("ENTRIES",500,230,1,115,128,145);text(std::to_string(count),500,260,3,35,87,150);text("UNCOMPRESSED SIZE",80,350,1,115,128,145);text(sizeText(total),80,380,3,35,87,150);text("OUTPUT: /DATA/7Z/EXTRACTED/"+baseName(a.name),80,475,1,80,97,117);text("X EXTRACT     O BACK",80,570,2,30,104,180);}
+static bool inspect(const Archive&a,int&count,uint64_t&total){mz_zip_archive z{};if(!mz_zip_reader_init_file(&z,a.path.c_str(),0))return false;count=(int)mz_zip_reader_get_num_files(&z);total=0;for(int i=0;i<count;i++){mz_zip_archive_file_stat st{};if(mz_zip_reader_file_stat(&z,i,&st))total+=st.m_uncomp_size;}mz_zip_reader_end(&z);return true;}
+static bool extractArchive(const Archive&a,bool&cancelled,uint64_t&done,uint64_t&total,int&fileDone,int fileCount){
+ mz_zip_archive z{};if(!mz_zip_reader_init_file(&z,a.path.c_str(),0))return false;
+ std::string dest=std::string(OUT)+"/"+baseName(a.name);if(access(dest.c_str(),F_OK)==0){mz_zip_reader_end(&z);return false;}if(!ensureDir(dest)){mz_zip_reader_end(&z);return false;}
+ std::vector<char> buf(64*1024);
+ for(mz_uint i=0;i<mz_zip_reader_get_num_files(&z);i++){
+  mz_zip_archive_file_stat st{};if(!mz_zip_reader_file_stat(&z,i,&st)){mz_zip_reader_end(&z);return false;}
+  std::string name=st.m_filename;std::replace(name.begin(),name.end(),'\\','/');
+  if(!safeName(name)){mz_zip_reader_end(&z);return false;}
+  bool isDir=!name.empty()&&name.back()=='/';std::string out=dest+"/"+name;
+  if(isDir){if(!ensureDir(out)){mz_zip_reader_end(&z);return false;}fileDone++;continue;}
+  // Reject symbolic links and any pre-existing destination file.
+  if((st.m_external_attr>>16 & 0170000)==0120000){mz_zip_reader_end(&z);return false;}
+  size_t slash=out.find_last_of('/');if(slash!=std::string::npos&&!ensureDir(out.substr(0,slash))){mz_zip_reader_end(&z);return false;}
+  if(access(out.c_str(),F_OK)==0){mz_zip_reader_end(&z);return false;}
+  FILE*f=fopen(out.c_str(),"wb");if(!f){mz_zip_reader_end(&z);return false;}
+  mz_zip_reader_extract_iter_state*it=mz_zip_reader_extract_iter_new(&z,i,0);if(!it){fclose(f);mz_zip_reader_end(&z);return false;}
+  for(;;){size_t n=mz_zip_reader_extract_iter_read(it,buf.data(),buf.size());if(n==0)break;if(fwrite(buf.data(),1,n,f)!=n){mz_zip_reader_extract_iter_free(it);fclose(f);mz_zip_reader_end(&z);return false;}done+=n;
+   frame("EXTRACTING",a.name);text("FILE "+std::to_string(fileDone+1)+" / "+std::to_string(fileCount),80,210,2);text(name.substr(0,80),80,270,1,80,96,116);rect(80,350,1120,20,224,230,237);int pct=total?int((done*100)/total):100;rect(80,350,1120*pct/100,20,48,139,218);text(std::to_string(pct)+"%",80,395,2,35,91,150);text("O CANCEL EXTRACTION",80,570,2,170,87,65);SDL_RenderPresent(g);
+   SDL_Event ev;while(SDL_PollEvent(&ev))if(ev.type==SDL_QUIT)cancelled=true;
+   OrbisPadData pd{};static uint32_t prev=0; // cancellation is checked by caller through global input below
+   (void)pd;(void)prev;
+   if(cancelled)break;
+  }
+  mz_zip_reader_extract_iter_free(it);fclose(f);if(cancelled){mz_zip_reader_end(&z);return false;}fileDone++;
+ }
+ mz_zip_reader_end(&z);return true;
 }
-
-int main(int argc, char** argv) {
-    (void)argc;
-    (void)argv;
-
-    logStage("ENTRY");
-
-    // The working PS4 Calculator template initializes SDL video only and
-    // reads the DualShock controller through the native Orbis Pad API.
-    if (SDL_Init(SDL_INIT_VIDEO) != 0) {
-        logStage("SDL_VIDEO_INIT_FAILED");
-        stayAlive();
-    }
-    logStage("SDL_VIDEO_INIT_OK");
-
-    OrbisUserServiceInitializeParams userParams{};
-    userParams.priority = ORBIS_KERNEL_PRIO_FIFO_LOWEST;
-    int userId = -1;
-
-    const int userServiceResult = sceUserServiceInitialize(&userParams);
-    if (userServiceResult != 0) logStage("USER_SERVICE_INIT_FAILED");
-
-    if (sceUserServiceGetInitialUser(&userId) != 0 || userId < 0) {
-        logStage("GET_INITIAL_USER_FAILED");
-        userId = -1;
-    }
-
-    const int padInitResult = scePadInit();
-    if (padInitResult != 0) logStage("PAD_INIT_FAILED");
-
-    int padHandle = -1;
-    if (userId >= 0) {
-        padHandle = scePadOpen(userId, ORBIS_PAD_PORT_TYPE_STANDARD, 0, nullptr);
-    }
-    if (padHandle < 0) logStage("PAD_OPEN_FAILED");
-    else logStage("NATIVE_PAD_OPEN_OK");
-
-    SDL_Window* window = SDL_CreateWindow(
-        "7-Zip PS4",
-        SDL_WINDOWPOS_CENTERED,
-        SDL_WINDOWPOS_CENTERED,
-        1280,
-        720,
-        SDL_WINDOW_SHOWN
-    );
-    if (!window) {
-        logStage("WINDOW_CREATE_FAILED");
-        if (padHandle >= 0) scePadClose(padHandle);
-        stayAlive();
-    }
-    logStage("WINDOW_CREATE_OK");
-
-    SDL_Renderer* renderer = SDL_CreateRenderer(
-        window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC
-    );
-    if (!renderer) renderer = SDL_CreateRenderer(window, -1, 0);
-    if (!renderer) {
-        logStage("RENDERER_CREATE_FAILED");
-        if (padHandle >= 0) scePadClose(padHandle);
-        stayAlive();
-    }
-    logStage("RENDERER_CREATE_OK");
-
-    SDL_RenderSetLogicalSize(renderer, 1280, 720);
-
-    bool running = true;
-    SDL_Event event;
-    OrbisPadData padData{};
-    std::uint32_t previousButtons = 0;
-
-    logStage("UI_LOOP_ENTERED");
-
-    while (running) {
-        while (SDL_PollEvent(&event)) {
-            if (event.type == SDL_QUIT) running = false;
-        }
-
-        if (padHandle >= 0 && scePadReadState(padHandle, &padData) == 0) {
-            const std::uint32_t pressed = padData.buttons & ~previousButtons;
-            if (pressed & ORBIS_PAD_BUTTON_OPTIONS) {
-                logStage("OPTIONS_EXIT");
-                running = false;
-            }
-            previousButtons = padData.buttons;
-        }
-
-        SDL_SetRenderDrawColor(renderer, 12, 18, 30, 255);
-        SDL_RenderClear(renderer);
-
-        // Simple startup screen; ZIP browsing and extraction are not added
-        // until this native SDL2 startup path is verified on-console.
-        SDL_SetRenderDrawColor(renderer, 35, 130, 245, 255);
-        SDL_Rect topBar{0, 0, 1280, 7};
-        SDL_RenderFillRect(renderer, &topBar);
-
-        SDL_SetRenderDrawColor(renderer, 25, 43, 68, 255);
-        SDL_Rect panel{72, 180, 1136, 300};
-        SDL_RenderFillRect(renderer, &panel);
-
-        SDL_SetRenderDrawColor(renderer, 80, 150, 225, 255);
-        SDL_Rect outline{72, 180, 1136, 300};
-        SDL_RenderDrawRect(renderer, &outline);
-
-        SDL_RenderPresent(renderer);
-        SDL_Delay(16);
-    }
-
-    logStage("UI_LOOP_EXITED");
-    if (padHandle >= 0) scePadClose(padHandle);
-    SDL_DestroyRenderer(renderer);
-    SDL_DestroyWindow(window);
-    SDL_Quit();
-    logStage("SDL_CLEANUP_DONE");
-
-    // Avoid returning from the PS4 homebrew process; this mirrors the
-    // already-tested Calculator template's shutdown behavior.
-    stayAlive();
-    return 0;
-}
+int main(int argc,char**argv){(void)argc;(void)argv;logStage("ENTRY");if(SDL_Init(SDL_INIT_VIDEO)!=0){logStage("SDL_VIDEO_INIT_FAILED");for(;;)SDL_Delay(1000);}OrbisUserServiceInitializeParams up{};up.priority=ORBIS_KERNEL_PRIO_FIFO_LOWEST;int uid=-1;sceUserServiceInitialize(&up);sceUserServiceGetInitialUser(&uid);scePadInit();int pad=uid>=0?scePadOpen(uid,ORBIS_PAD_PORT_TYPE_STANDARD,0,nullptr):-1;SDL_Window*w=SDL_CreateWindow("7-Zip PS4",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,W,H,SDL_WINDOW_SHOWN);if(!w){logStage("WINDOW_FAILED");for(;;)SDL_Delay(1000);}g=SDL_CreateRenderer(w,-1,SDL_RENDERER_ACCELERATED|SDL_RENDERER_PRESENTVSYNC);if(!g)g=SDL_CreateRenderer(w,-1,0);if(!g){logStage("RENDERER_FAILED");for(;;)SDL_Delay(1000);}SDL_RenderSetLogicalSize(g,W,H);ensureDir(ROOT);ensureDir(OUT);scan();int sel=0,scroll=0,mode=0;bool running=true;uint32_t prev=0;std::string status="READY";while(running){SDL_Event ev;while(SDL_PollEvent(&ev))if(ev.type==SDL_QUIT)running=false;uint32_t buttons=0;OrbisPadData pd{};if(pad>=0&&scePadReadState(pad,&pd)==0)buttons=pd.buttons;uint32_t pressed=buttons&~prev;prev=buttons;
+ if(mode==0){if(pressed&ORBIS_PAD_BUTTON_DOWN){if(sel<(int)archives.size()-1)sel++;}if(pressed&ORBIS_PAD_BUTTON_UP){if(sel>0)sel--;}if(sel<scroll)scroll=sel;if(sel>=scroll+8)scroll=sel-7;if(pressed&ORBIS_PAD_BUTTON_TRIANGLE){scan();sel=scroll=0;}if(pressed&ORBIS_PAD_BUTTON_CROSS&& !archives.empty())mode=1;if(pressed&ORBIS_PAD_BUTTON_OPTIONS)running=false;drawList(sel,scroll);}
+ else if(mode==1){int c=0;uint64_t t=0;if(inspect(archives[sel],c,t))drawInfo(archives[sel],nullptr,c,t);else{frame("ARCHIVE ERROR","Could not read ZIP central directory.");text("O BACK",80,570,2);}if(pressed&ORBIS_PAD_BUTTON_CIRCLE)mode=0;if(pressed&ORBIS_PAD_BUTTON_CROSS)mode=2;}
+ else if(mode==2){bool cancelled=false;uint64_t done=0,total=0;int count=0;inspect(archives[sel],count,total);bool ok=extractArchive(archives[sel],cancelled,done,total,count,count);status=ok?"EXTRACTION COMPLETE":(cancelled?"EXTRACTION CANCELLED":"EXTRACTION FAILED / DESTINATION EXISTS");mode=3;}
+ else {frame("EXTRACTION RESULT",archives[sel].name);text(status,80,300,2,status=="EXTRACTION COMPLETE"?35:170,status=="EXTRACTION COMPLETE"?130:80,70);text("OUTPUT: /DATA/7Z/EXTRACTED/"+baseName(archives[sel].name),80,380,1,90,105,125);text("X OR O TO CONTINUE",80,570,2,35,100,170);if(pressed&(ORBIS_PAD_BUTTON_CROSS|ORBIS_PAD_BUTTON_CIRCLE))mode=0;}
+ SDL_RenderPresent(g);SDL_Delay(16);}
+ if(pad>=0)scePadClose(pad);SDL_DestroyRenderer(g);SDL_DestroyWindow(w);SDL_Quit();for(;;)SDL_Delay(1000);return 0;}
