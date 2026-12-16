@@ -9,10 +9,12 @@ LD := ld.lld
 PKG := $(TOOLCHAIN)/bin/linux
 INTDIR := build
 LIBS := -lc -lkernel -lc++ -lSceLibcInternal -lSceUserService -lSceVideoOut -lSceAudioOut -lScePad -lSceSysmodule -lSceFreeType -lSDL2
-CFLAGS := --target=x86_64-pc-freebsd12-elf -fPIC -O2 -isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include -Ithird_party/miniz\nCXXFLAGS := -Ithird_party/miniz --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -c -O2 -isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include -isystem $(TOOLCHAIN)/include/c++/v1
+CFLAGS := --target=x86_64-pc-freebsd12-elf -fPIC -O2 -isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include -Ithird_party/miniz
+CXXFLAGS := -Ithird_party/miniz --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -c -O2 -isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include -isystem $(TOOLCHAIN)/include/c++/v1
 LDFLAGS := -m elf_x86_64 -pie --script $(TOOLCHAIN)/link.x --eh-frame-hdr -L$(TOOLCHAIN)/lib $(LIBS) $(TOOLCHAIN)/lib/crt1.o
 SOURCES := $(wildcard src/*.cpp)
-OBJECTS := $(patsubst src/%.cpp,$(INTDIR)/%.o,$(SOURCES))
+C_SOURCES := $(wildcard third_party/miniz/*.c)
+OBJECTS := $(patsubst src/%.cpp,$(INTDIR)/%.o,$(SOURCES)) $(patsubst third_party/miniz/%.c,$(INTDIR)/miniz_%.o,$(C_SOURCES))
 ASSETS := $(shell find assets -type f ! -name 'icon0.svg' 2>/dev/null | LC_ALL=C sort)
 MODULES := $(wildcard sce_module/*)
 
@@ -23,6 +25,9 @@ $(INTDIR):
 
 $(INTDIR)/%.o: src/%.cpp | $(INTDIR)
 	$(CXX) $(CXXFLAGS) -o $@ $<
+
+$(INTDIR)/miniz_%.o: third_party/miniz/%.c | $(INTDIR)
+	$(CC) $(CFLAGS) -c -o $@ $<
 
 eboot.bin: $(OBJECTS)
 	$(LD) $(OBJECTS) -o $(INTDIR)/7z.elf $(LDFLAGS)
