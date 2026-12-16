@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstring>
 #include <dirent.h>
+#include <errno.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <string>
@@ -112,7 +113,37 @@ struct FMEntry{std::string name,path;bool directory=false;uint64_t bytes=0;};
 static std::vector<FMEntry> fmEntries;
 static std::string fmPath="/data",fmClipboard;
 static bool fmCut=false,fmReturn=false;
-static void scanFM(){fmEntries.clear();DIR*d=opendir(fmPath.c_str());if(!d)return;dirent*e;while((e=readdir(d))){std::string n=e->d_name;if(n=="."||n=="..")continue;std::string p=fmPath+"/"+n;struct stat st{};if(lstat(p.c_str(),&st)!=0||S_ISLNK(st.st_mode))continue;bool dir=S_ISDIR(st.st_mode);if(!dir&&!S_ISREG(st.st_mode))continue;fmEntries.push_back({n,p,dir,dir?0:(uint64_t)st.st_size});}closedir(d);std::sort(fmEntries.begin(),fmEntries.end(),[](const FMEntry&a,const FMEntry&b){if(a.directory!=b.directory)return a.directory>b.directory;return a.name<b.name;});}
+static void scanFM(){
+ fmEntries.clear();
+ DIR*d=opendir(fmPath.c_str());
+ if(!d){
+  char msg[160];
+  snprintf(msg,sizeof(msg),"FM_OPEN_FAILED errno=%d path=%s",errno,fmPath.c_str());
+  logStage(msg);
+  return;
+ }
+ dirent*e;
+ while((e=readdir(d))){
+  std::string n=e->d_name;
+  if(n=="."||n=="..")continue;
+  std::string p=fmPath=="/"?"/"+n:fmPath+"/"+n;
+  struct stat st{};
+  // Match Xplorer's browser behaviour: resolve accessible links with stat()
+  // rather than silently hiding every symbolic link with lstat().
+  if(stat(p.c_str(),&st)!=0)continue;
+  bool dir=S_ISDIR(st.st_mode);
+  if(!dir&&!S_ISREG(st.st_mode))continue;
+  fmEntries.push_back({n,p,dir,dir?0:(uint64_t)st.st_size});
+ }
+ closedir(d);
+ std::sort(fmEntries.begin(),fmEntries.end(),[](const FMEntry&a,const FMEntry&b){
+  if(a.directory!=b.directory)return a.directory>b.directory;
+  return a.name<b.name;
+ });
+ char msg[128];
+ snprintf(msg,sizeof(msg),"FM_SCAN_OK path=%s entries=%d",fmPath.c_str(),(int)fmEntries.size());
+ logStage(msg);
+}
 static std::string parentPath(const std::string&p){if(p=="/"||p=="/data")return "/data";size_t n=p.find_last_of('/');if(n==0)return "/";return p.substr(0,n);}
 static bool copyNode(const std::string&src,const std::string&dst){struct stat st{};if(lstat(src.c_str(),&st)!=0||S_ISLNK(st.st_mode)||access(dst.c_str(),F_OK)==0)return false;if(S_ISDIR(st.st_mode)){if(mkdir(dst.c_str(),0777)!=0)return false;DIR*d=opendir(src.c_str());if(!d)return false;dirent*e;bool ok=true;while((e=readdir(d))){std::string n=e->d_name;if(n=="."||n=="..")continue;if(!copyNode(src+"/"+n,dst+"/"+n)){ok=false;break;}}closedir(d);return ok;}if(!S_ISREG(st.st_mode))return false;FILE*in=fopen(src.c_str(),"rb");if(!in)return false;FILE*out=fopen(dst.c_str(),"wb");if(!out){fclose(in);return false;}char b[65536];bool ok=true;size_t n;while((n=fread(b,1,sizeof(b),in))>0)if(fwrite(b,1,n,out)!=n){ok=false;break;}if(ferror(in))ok=false;fclose(in);fclose(out);return ok;}
 static bool removeNode(const std::string&p){struct stat st{};if(lstat(p.c_str(),&st)!=0||S_ISLNK(st.st_mode))return false;if(S_ISDIR(st.st_mode)){DIR*d=opendir(p.c_str());if(!d)return false;dirent*e;bool ok=true;while((e=readdir(d))){std::string n=e->d_name;if(n=="."||n=="..")continue;if(!removeNode(p+"/"+n)){ok=false;break;}}closedir(d);return ok&&rmdir(p.c_str())==0;}return unlink(p.c_str())==0;}
