@@ -63,7 +63,7 @@ jobs:
             ~/oo
             oo.tar.gz
             SDL2.tar.gz
-          key: 7z-ps4-oo054-sdl10-v1
+          key: 7z-ps4-oo054-sdl10-miniz220-v2
 
       - name: Install build dependencies
         run: |
@@ -89,6 +89,14 @@ jobs:
         run: |
           if [ ! -s SDL2.tar.gz ]; then curl -fsSL https://github.com/OpenOrbis/SDL-PS4/releases/download/v1.0/SDL2.tar.gz -o SDL2.tar.gz; fi
           tar -xzf SDL2.tar.gz -C "$OO_PS4_TOOLCHAIN"
+
+      - name: Download miniz ZIP library
+        run: |
+          mkdir -p third_party/miniz
+          curl -fsSL --retry 3 https://github.com/richgel999/miniz/archive/refs/tags/2.2.0.tar.gz -o miniz.tar.gz
+          tar -xzf miniz.tar.gz --strip-components=1 -C third_party/miniz
+          test -s third_party/miniz/miniz_zip.c
+          test -s third_party/miniz/miniz_zip.h
 
       - name: Prepare package assets
         run: |
