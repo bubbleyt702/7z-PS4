@@ -97,7 +97,11 @@ jobs:
           tar -xzf miniz.tar.gz --strip-components=1 -C third_party/miniz
           test -s third_party/miniz/miniz_zip.c
           test -s third_party/miniz/miniz_zip.h
-          printf '#pragma once\\n#define MINIZ_EXPORT\\n' > third_party/miniz/miniz_export.h
+          cat > third_party/miniz/miniz_export.h <<'EOF'
+          #pragma once
+          #define MINIZ_EXPORT
+          EOF
+          cat third_party/miniz/miniz_export.h
 
       - name: Prepare package assets
         run: |
