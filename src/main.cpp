@@ -16,14 +16,14 @@
 
 static const char* ROOT="/data/7z";
 static const char* OUT="/data/7z/extracted";
-static const int W=1280,H=720;
+static const int W=1920,H=1080;\nstatic const float UI_SCALE=1.5f;
 static SDL_Renderer* g=nullptr;
 static int gPad=-1; static uint32_t gPreviousButtons=0;
 static void logStage(const char* s){FILE*f=fopen("/data/7z-PS4.log","a");if(f){fprintf(f,"%s\n",s);fclose(f);}}
 static void color(Uint8 r,Uint8 gg,Uint8 b){SDL_SetRenderDrawColor(g,r,gg,b,255);}
-static void rect(int x,int y,int w,int h,Uint8 r,Uint8 gg,Uint8 b){color(r,gg,b);SDL_Rect a{x,y,w,h};SDL_RenderFillRect(g,&a);}
-static void outline(int x,int y,int w,int h,Uint8 r,Uint8 gg,Uint8 b){color(r,gg,b);SDL_Rect a{x,y,w,h};SDL_RenderDrawRect(g,&a);}
-static void line(int x,int y,int x2,int y2,Uint8 r,Uint8 gg,Uint8 b){color(r,gg,b);SDL_RenderDrawLine(g,x,y,x2,y2);}
+static void rect(int x,int y,int w,int h,Uint8 r,Uint8 gg,Uint8 b){color(r,gg,b);SDL_Rect a{(int)(x*UI_SCALE),(int)(y*UI_SCALE),(int)(w*UI_SCALE),(int)(h*UI_SCALE)};SDL_RenderFillRect(g,&a);}
+static void outline(int x,int y,int w,int h,Uint8 r,Uint8 gg,Uint8 b){color(r,gg,b);SDL_Rect a{(int)(x*UI_SCALE),(int)(y*UI_SCALE),(int)(w*UI_SCALE),(int)(h*UI_SCALE)};SDL_RenderDrawRect(g,&a);}
+static void line(int x,int y,int x2,int y2,Uint8 r,Uint8 gg,Uint8 b){color(r,gg,b);SDL_RenderDrawLine(g,(int)(x*UI_SCALE),(int)(y*UI_SCALE),(int)(x2*UI_SCALE),(int)(y2*UI_SCALE));}
 static void text(const std::string&s,int x,int y,int scale,Uint8 r=40,Uint8 gg=55,Uint8 b=75){
  // Compact built-in 5x7 bitmap font; no external font dependency.
  static const char* chars=" ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-_/:()%+";
@@ -38,7 +38,7 @@ static std::vector<Archive> archives;
 static void scan(){archives.clear();DIR*d=opendir(ROOT);if(!d)return;dirent*e;while((e=readdir(d))){std::string n=e->d_name;if(n=="."||n==".."||n=="extracted")continue;size_t z=n.find_last_of('.');if(z==std::string::npos)continue;std::string ext=n.substr(z);std::transform(ext.begin(),ext.end(),ext.begin(),::tolower);if(ext!=".zip")continue;std::string p=std::string(ROOT)+"/"+n;struct stat st{};if(stat(p.c_str(),&st)==0&&S_ISREG(st.st_mode))archives.push_back({n,p,(uint64_t)st.st_size});}closedir(d);std::sort(archives.begin(),archives.end(),[](const Archive&a,const Archive&b){return a.name<b.name;});}
 static std::string sizeText(uint64_t n){char b[64];if(n>=1073741824ULL)snprintf(b,sizeof(b),"%.2f GB",n/1073741824.0);else if(n>=1048576)snprintf(b,sizeof(b),"%.2f MB",n/1048576.0);else if(n>=1024)snprintf(b,sizeof(b),"%.1f KB",n/1024.0);else snprintf(b,sizeof(b),"%llu B",(unsigned long long)n);return b;}
 static bool safeName(std::string n){std::replace(n.begin(),n.end(),'\\','/');if(n.empty()||n[0]=='/'||n.find(':')!=std::string::npos)return false;size_t p=0;while(p<=n.size()){size_t q=n.find('/',p);std::string part=n.substr(p,q==std::string::npos?std::string::npos:q-p);if(part==".."||part==".")return false;if(q==std::string::npos)break;p=q+1;}return true;}
-static void frame(const std::string&title,const std::string&sub){rect(0,0,W,H,244,247,251);rect(0,0,W,76,255,255,255);rect(0,74,W,2,222,228,236);text("7-ZIP",48,24,4,30,92,170);text(title,300,27,2,42,56,75);text(sub,48,105,2,112,126,144);rect(48,660,1184,1,220,226,234);text("X SELECT    O BACK    UP/DOWN NAVIGATE    OPTIONS EXIT",48,680,1,105,118,135);}
+static void frame(const std::string&title,const std::string&sub){rect(0,0,1280,720,244,247,251);rect(0,0,W,76,255,255,255);rect(0,74,W,2,222,228,236);text("7-ZIP",48,24,4,30,92,170);text(title,300,27,2,42,56,75);text(sub,48,105,2,112,126,144);rect(48,660,1184,1,220,226,234);text("X SELECT    O BACK    UP/DOWN NAVIGATE    OPTIONS EXIT",48,680,1,105,118,135);}
 static void drawList(int selected,int scroll){frame("ARCHIVE BROWSER","/DATA/7Z  -  ZIP ARCHIVES");text(std::to_string(archives.size())+" ARCHIVE(S) FOUND",48,145,1,95,112,135);if(archives.empty()){text("NO ZIP FILES FOUND",80,300,3,75,91,112);text("PLACE .ZIP FILES IN /DATA/7Z",80,345,2,120,133,150);}for(int i=scroll;i<(int)archives.size()&&i<scroll+8;i++){int y=180+(i-scroll)*56;bool active=i==selected;rect(48,y,1184,46,active?224:255,active?239:249,active?252:255);if(active)rect(48,y,5,46,38,126,211);text(archives[i].name,72,y+15,2,active?24:55,active?91:69,active?151:88);text(sizeText(archives[i].bytes),1030,y+16,1,120,132,148);}}
 static void drawInfo(const Archive&a,mz_zip_archive_file_stat*dummy,int count,uint64_t total){(void)dummy;frame("ARCHIVE DETAILS",a.name);text("FILE SIZE",80,230,1,115,128,145);text(sizeText(a.bytes),80,260,3,35,87,150);text("ENTRIES",500,230,1,115,128,145);text(std::to_string(count),500,260,3,35,87,150);text("UNCOMPRESSED SIZE",80,350,1,115,128,145);text(sizeText(total),80,380,3,35,87,150);text("OUTPUT: /DATA/7Z/EXTRACTED/"+baseName(a.name),80,475,1,80,97,117);text("X EXTRACT     O BACK",80,570,2,30,104,180);}
 static bool inspect(const Archive&a,int&count,uint64_t&total){mz_zip_archive z{};if(!mz_zip_reader_init_file(&z,a.path.c_str(),0))return false;count=(int)mz_zip_reader_get_num_files(&z);total=0;for(int i=0;i<count;i++){mz_zip_archive_file_stat st{};if(mz_zip_reader_file_stat(&z,i,&st))total+=st.m_uncomp_size;}mz_zip_reader_end(&z);return true;}
