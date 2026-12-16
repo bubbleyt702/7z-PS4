@@ -16,7 +16,7 @@ static const char* ROOT="/data/7z";
 static const char* OUT="/data/7z/extracted";
 static const int W=1280,H=720;
 static SDL_Renderer* g=nullptr;
-static TTF_Font* unusedFont=nullptr;
+static int gPad=-1; static uint32_t gPreviousButtons=0;
 static void logStage(const char* s){FILE*f=fopen("/data/7z-PS4.log","a");if(f){fprintf(f,"%s\n",s);fclose(f);}}
 static void color(Uint8 r,Uint8 gg,Uint8 b){SDL_SetRenderDrawColor(g,r,gg,b,255);}
 static void rect(int x,int y,int w,int h,Uint8 r,Uint8 gg,Uint8 b){color(r,gg,b);SDL_Rect a{x,y,w,h};SDL_RenderFillRect(g,&a);}
@@ -59,18 +59,17 @@ static bool extractArchive(const Archive&a,bool&cancelled,uint64_t&done,uint64_t
   for(;;){size_t n=mz_zip_reader_extract_iter_read(it,buf.data(),buf.size());if(n==0)break;if(fwrite(buf.data(),1,n,f)!=n){mz_zip_reader_extract_iter_free(it);fclose(f);mz_zip_reader_end(&z);return false;}done+=n;
    frame("EXTRACTING",a.name);text("FILE "+std::to_string(fileDone+1)+" / "+std::to_string(fileCount),80,210,2);text(name.substr(0,80),80,270,1,80,96,116);rect(80,350,1120,20,224,230,237);int pct=total?int((done*100)/total):100;rect(80,350,1120*pct/100,20,48,139,218);text(std::to_string(pct)+"%",80,395,2,35,91,150);text("O CANCEL EXTRACTION",80,570,2,170,87,65);SDL_RenderPresent(g);
    SDL_Event ev;while(SDL_PollEvent(&ev))if(ev.type==SDL_QUIT)cancelled=true;
-   OrbisPadData pd{};static uint32_t prev=0; // cancellation is checked by caller through global input below
-   (void)pd;(void)prev;
+   OrbisPadData pd{}; if(gPad>=0 && scePadReadState(gPad,&pd)==0){uint32_t hit=pd.buttons & ~gPreviousButtons;gPreviousButtons=pd.buttons;if(hit & ORBIS_PAD_BUTTON_CIRCLE)cancelled=true;}
    if(cancelled)break;
   }
   mz_zip_reader_extract_iter_free(it);fclose(f);if(cancelled){mz_zip_reader_end(&z);return false;}fileDone++;
  }
  mz_zip_reader_end(&z);return true;
 }
-int main(int argc,char**argv){(void)argc;(void)argv;logStage("ENTRY");if(SDL_Init(SDL_INIT_VIDEO)!=0){logStage("SDL_VIDEO_INIT_FAILED");for(;;)SDL_Delay(1000);}OrbisUserServiceInitializeParams up{};up.priority=ORBIS_KERNEL_PRIO_FIFO_LOWEST;int uid=-1;sceUserServiceInitialize(&up);sceUserServiceGetInitialUser(&uid);scePadInit();int pad=uid>=0?scePadOpen(uid,ORBIS_PAD_PORT_TYPE_STANDARD,0,nullptr):-1;SDL_Window*w=SDL_CreateWindow("7-Zip PS4",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,W,H,SDL_WINDOW_SHOWN);if(!w){logStage("WINDOW_FAILED");for(;;)SDL_Delay(1000);}g=SDL_CreateRenderer(w,-1,SDL_RENDERER_ACCELERATED|SDL_RENDERER_PRESENTVSYNC);if(!g)g=SDL_CreateRenderer(w,-1,0);if(!g){logStage("RENDERER_FAILED");for(;;)SDL_Delay(1000);}SDL_RenderSetLogicalSize(g,W,H);ensureDir(ROOT);ensureDir(OUT);scan();int sel=0,scroll=0,mode=0;bool running=true;uint32_t prev=0;std::string status="READY";while(running){SDL_Event ev;while(SDL_PollEvent(&ev))if(ev.type==SDL_QUIT)running=false;uint32_t buttons=0;OrbisPadData pd{};if(pad>=0&&scePadReadState(pad,&pd)==0)buttons=pd.buttons;uint32_t pressed=buttons&~prev;prev=buttons;
+int main(int argc,char**argv){(void)argc;(void)argv;logStage("ENTRY");if(SDL_Init(SDL_INIT_VIDEO)!=0){logStage("SDL_VIDEO_INIT_FAILED");for(;;)SDL_Delay(1000);}OrbisUserServiceInitializeParams up{};up.priority=ORBIS_KERNEL_PRIO_FIFO_LOWEST;int uid=-1;sceUserServiceInitialize(&up);sceUserServiceGetInitialUser(&uid);scePadInit();int pad=uid>=0?scePadOpen(uid,ORBIS_PAD_PORT_TYPE_STANDARD,0,nullptr):-1;gPad=pad;SDL_Window*w=SDL_CreateWindow("7-Zip PS4",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,W,H,SDL_WINDOW_SHOWN);if(!w){logStage("WINDOW_FAILED");for(;;)SDL_Delay(1000);}g=SDL_CreateRenderer(w,-1,SDL_RENDERER_ACCELERATED|SDL_RENDERER_PRESENTVSYNC);if(!g)g=SDL_CreateRenderer(w,-1,0);if(!g){logStage("RENDERER_FAILED");for(;;)SDL_Delay(1000);}SDL_RenderSetLogicalSize(g,W,H);ensureDir(ROOT);ensureDir(OUT);scan();int sel=0,scroll=0,mode=0;bool running=true;uint32_t prev=0;std::string status="READY";while(running){SDL_Event ev;while(SDL_PollEvent(&ev))if(ev.type==SDL_QUIT)running=false;uint32_t buttons=0;OrbisPadData pd{};if(pad>=0&&scePadReadState(pad,&pd)==0)buttons=pd.buttons;uint32_t pressed=buttons&~prev;prev=buttons;
  if(mode==0){if(pressed&ORBIS_PAD_BUTTON_DOWN){if(sel<(int)archives.size()-1)sel++;}if(pressed&ORBIS_PAD_BUTTON_UP){if(sel>0)sel--;}if(sel<scroll)scroll=sel;if(sel>=scroll+8)scroll=sel-7;if(pressed&ORBIS_PAD_BUTTON_TRIANGLE){scan();sel=scroll=0;}if(pressed&ORBIS_PAD_BUTTON_CROSS&& !archives.empty())mode=1;if(pressed&ORBIS_PAD_BUTTON_OPTIONS)running=false;drawList(sel,scroll);}
  else if(mode==1){int c=0;uint64_t t=0;if(inspect(archives[sel],c,t))drawInfo(archives[sel],nullptr,c,t);else{frame("ARCHIVE ERROR","Could not read ZIP central directory.");text("O BACK",80,570,2);}if(pressed&ORBIS_PAD_BUTTON_CIRCLE)mode=0;if(pressed&ORBIS_PAD_BUTTON_CROSS)mode=2;}
- else if(mode==2){bool cancelled=false;uint64_t done=0,total=0;int count=0;inspect(archives[sel],count,total);bool ok=extractArchive(archives[sel],cancelled,done,total,count,count);status=ok?"EXTRACTION COMPLETE":(cancelled?"EXTRACTION CANCELLED":"EXTRACTION FAILED / DESTINATION EXISTS");mode=3;}
+ else if(mode==2){bool cancelled=false;uint64_t done=0,total=0;int count=0;inspect(archives[sel],count,total);int fileDone=0;gPreviousButtons=buttons;bool ok=extractArchive(archives[sel],cancelled,done,total,fileDone,count);status=ok?"EXTRACTION COMPLETE":(cancelled?"EXTRACTION CANCELLED":"EXTRACTION FAILED / DESTINATION EXISTS");mode=3;}
  else {frame("EXTRACTION RESULT",archives[sel].name);text(status,80,300,2,status=="EXTRACTION COMPLETE"?35:170,status=="EXTRACTION COMPLETE"?130:80,70);text("OUTPUT: /DATA/7Z/EXTRACTED/"+baseName(archives[sel].name),80,380,1,90,105,125);text("X OR O TO CONTINUE",80,570,2,35,100,170);if(pressed&(ORBIS_PAD_BUTTON_CROSS|ORBIS_PAD_BUTTON_CIRCLE))mode=0;}
  SDL_RenderPresent(g);SDL_Delay(16);}
  if(pad>=0)scePadClose(pad);SDL_DestroyRenderer(g);SDL_DestroyWindow(w);SDL_Quit();for(;;)SDL_Delay(1000);return 0;}
