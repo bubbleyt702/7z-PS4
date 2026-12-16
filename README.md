@@ -1,10 +1,20 @@
 # 7z-PS4
 
-Native PS4 ZIP extraction utility using OpenOrbis and SDL2.
+A native PlayStation 4 ZIP extraction utility built with OpenOrbis and SDL2.
 
-## Planned folder layout
+## Package
 
-Put ZIP archives directly in `data/7z/`. The app will list them at launch and extract a selected archive into its own directory under `data/7z/extracted/`.
+The GitHub Actions build produces the package with this exact filename:
+
+`7z v0.1.pkg`
+
+The SFO application version is `00.01` (displayed as 0.1).
+
+## Planned archive workflow
+
+Put ZIP archives directly in `data/7z/`. On launch, the app will list the archives and let you select one with the DualShock 4.
+
+Selected archives will be extracted into their own directory under `data/7z/extracted/`:
 
 ```text
 data/7z/
@@ -15,19 +25,22 @@ data/7z/
     └── games/
 ```
 
-The original ZIP remains in the root folder. The app will create missing directories and handle existing output safely.
+The original ZIP stays in the root folder. Missing directories will be created automatically. Existing files must never be silently overwritten.
 
-## Build
+## Build system
 
-This repository uses [PS4-Homebrew-Template](https://github.com/bubbleyt702/PS4-Homebrew-Template) as its OpenOrbis/SDL2 build foundation. Push to `main` or run **Actions → Build PS4 Homebrew** to build and validate a PKG.
+This project now uses the proven OpenOrbis + SDL2 build and PKG packaging setup from [PS4-Calculator](https://github.com/bubbleyt702/PS4-Calculator), including its toolchain setup, compatibility modules, EBOOT creation, GP4 generation and package validation.
 
-## Status
+The official 7-Zip application icon is sourced from the upstream [ip7z/7zip repository](https://github.com/ip7z/7zip), at `CPP/7zip/UI/FileManager/7zipLogo.ico`.
 
-**Scaffold stage.** The build system and package configuration are being set up. The ZIP extraction engine and runtime extraction workflow are not implemented or verified yet.
+Push to `main` or manually run **Actions → Build 7z PS4**. The resulting `7z v0.1.pkg` is uploaded as a workflow artifact.
 
-A successful CI build only confirms that a PKG was produced and structurally validated. It does not prove the app works on a PS4.
+## Development status
 
-## Upstream
+**Initial native app scaffold.** The build foundation and icon are configured. ZIP listing, extraction-engine integration, progress reporting and safe extraction are not implemented yet. A successful CI package build does not prove on-console functionality.
 
-- [PS4 Homebrew Template](https://github.com/bubbleyt702/PS4-Homebrew-Template)
-- [7-Zip source](https://github.com/ip7z/7zip)
+## Credits
+
+- [7-Zip](https://www.7-zip.org/) — archive engine and original application identity.
+- [OpenOrbis PS4 Toolchain](https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain)
+- [SDL2 PS4 port](https://github.com/OpenOrbis/SDL-PS4)
