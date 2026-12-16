@@ -1,6 +1,10 @@
 name: Build 7z PS4
 on:
   push:
+    branches:
+      - main
+      - feature/file-manager-and-pointer
+  pull_request:
     branches: [main]
   workflow_dispatch:
 permissions:
@@ -63,7 +67,8 @@ jobs:
             ~/oo
             oo.tar.gz
             SDL2.tar.gz
-          key: 7z-ps4-oo054-sdl10-miniz220-v2
+            libssl1.1.deb
+          key: 7z-ps4-oo054-sdl10-miniz220-libssl11-v3
 
       - name: Install build dependencies
         run: |
@@ -73,7 +78,7 @@ jobs:
       - name: Install libssl1.1 for PkgTool.Core
         run: |
           url="https://archive.ubuntu.com/ubuntu/pool/main/o/openssl/libssl1.1_1.1.1f-1ubuntu2.24_amd64.deb"
-          curl -fL --retry 3 --retry-delay 2 "$url" -o libssl1.1.deb
+          if [ ! -s libssl1.1.deb ]; then curl -fL --retry 3 --retry-delay 2 "$url" -o libssl1.1.deb; fi
           sudo dpkg -i libssl1.1.deb
 
       - name: Download OpenOrbis Toolchain v0.5.4
@@ -150,6 +155,7 @@ jobs:
           retention-days: 30
 
       - name: Publish GitHub Release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.version.outputs.release_version }}

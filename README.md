@@ -17,11 +17,20 @@
 
 7z-PS4 is an experimental native PlayStation 4 application built with the **OpenOrbis PS4 Toolchain** and **SDL2**.
 
-The goal is straightforward: browse ZIP archives on the PS4's internal storage, choose an archive with the DualShock 4, and extract it into an organized folder.
+The app now opens a file manager at `/data/`. Browse folders, copy or move files and folders, and open ZIP archives for extraction.
 
 > **Current focus:** a reliable ZIP extraction workflow. Additional archive formats are not promised.
 
-## 📦 Planned file layout
+## 📁 File manager
+
+- Starts in `/data/` and lists folders before files.
+- Cross / double-click opens a folder; Circle / right-click goes to its parent.
+- Select an item, then use the on-screen **COPY**, **CUT**, and **PASTE** toolbar actions.
+- Copy and move operations refuse to overwrite existing destinations. Symbolic links are skipped.
+- Triangle or the **REFRESH** toolbar action rescans the current folder.
+- ZIP files can be opened from any browsed directory and use the existing extraction screen.
+
+## 📦 ZIP extraction layout
 
 Place ZIP files directly inside `data/7z/`. The intended layout is:
 
@@ -42,14 +51,25 @@ data/7z/
 
 ## 🎮 Controls and workflow
 
-The planned interface is controller-first:
+**Mouse / touchpad**
 
-1. Launch 7-Zip.
-2. Browse the ZIP files found in `data/7z/`.
-3. Select an archive with the DualShock 4.
-4. Extract it into its matching folder under `data/7z/extracted/`.
+- Move the pointer with a USB mouse or the DualShock 4 touchpad. The left stick also moves the on-screen pointer.
+- Hover over an item to select it; double left-click opens folders and ZIP files.
+- Use the mouse wheel to move through the file list.
+- Click COPY, CUT, PASTE, or REFRESH in the file manager toolbar.
+- On the details screen, left-click the **Extract** action to start extraction.
+- Right-click goes back from archive details. During extraction, right-click cancels.
+- Click either mouse button on the result screen to return to the archive list.
 
-The archive browser and extraction flow are still under development.
+**DualShock 4**
+
+- D-pad Up/Down: move selection.
+- Cross: open the selected archive / start extraction.
+- Circle: go back / cancel extraction.
+- Triangle: refresh the archive list.
+- Options: exit the app.
+
+USB mouse input uses the native PS4 mouse module where available, with SDL mouse events as a fallback. USB mouse and touchpad behaviour still require testing on the actual PS4.
 
 ## 🚧 Development status
 
@@ -67,11 +87,8 @@ The archive browser and extraction flow are still under development.
 <details>
 <summary><strong>Still to implement</strong></summary>
 
-- ZIP file discovery and listing.
-- Controller-driven archive selection.
-- ZIP extraction engine integration.
-- Extraction progress and completion/error feedback.
-- Safe path handling and overwrite protection.
+- Rename and delete actions in the file manager.
+- More extensive copy/move error recovery and progress feedback.
 
 </details>
 
