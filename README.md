@@ -1,20 +1,29 @@
-# 7z-PS4
+<div align="center">
 
-A native PlayStation 4 ZIP extraction utility built with OpenOrbis and SDL2.
+# 7-Zip for PlayStation 4
 
-## Package
+**A native PS4 homebrew project bringing archive extraction to the console.**
 
-The GitHub Actions build produces the package with this exact filename:
+[![Platform](https://img.shields.io/badge/platform-PlayStation%204-003791?logo=playstation&logoColor=white)](https://www.playstation.com/)
+[![Status](https://img.shields.io/badge/status-early%20development-orange)](#development-status)
+[![Build](https://img.shields.io/badge/build-GitHub%20Actions-2088FF?logo=githubactions&logoColor=white)](.github/workflows/build.yml)
+[![License](https://img.shields.io/badge/license-LGPL--2.1-blue)](LICENSE)
 
-`7z v0.1.pkg`
+</div>
 
-The SFO application version is `00.01` (displayed as 0.1).
+---
 
-## Planned archive workflow
+## ✨ Project
 
-Put ZIP archives directly in `data/7z/`. On launch, the app will list the archives and let you select one with the DualShock 4.
+7z-PS4 is an experimental native PlayStation 4 application built with the **OpenOrbis PS4 Toolchain** and **SDL2**.
 
-Selected archives will be extracted into their own directory under `data/7z/extracted/`:
+The goal is straightforward: browse ZIP archives on the PS4's internal storage, choose an archive with the DualShock 4, and extract it into an organized folder.
+
+> **Current focus:** a reliable ZIP extraction workflow. Additional archive formats are not promised.
+
+## 📦 Planned file layout
+
+Place ZIP files directly inside `data/7z/`. The intended layout is:
 
 ```text
 data/7z/
@@ -25,22 +34,100 @@ data/7z/
     └── games/
 ```
 
-The original ZIP stays in the root folder. Missing directories will be created automatically. Existing files must never be silently overwritten.
+- ZIP archives remain in the root `data/7z/` folder.
+- Each archive gets its own folder under `data/7z/extracted/`.
+- Missing output folders are created automatically.
+- Existing files should not be silently overwritten.
+- Archive paths must be checked to prevent files escaping the extraction folder.
 
-## Build system
+## 🎮 Controls and workflow
 
-This project now uses the proven OpenOrbis + SDL2 build and PKG packaging setup from [PS4-Calculator](https://github.com/bubbleyt702/PS4-Calculator), including its toolchain setup, compatibility modules, EBOOT creation, GP4 generation and package validation.
+The planned interface is controller-first:
 
-The official 7-Zip application icon is sourced from the upstream [ip7z/7zip repository](https://github.com/ip7z/7zip), at `CPP/7zip/UI/FileManager/7zipLogo.ico`.
+1. Launch 7-Zip.
+2. Browse the ZIP files found in `data/7z/`.
+3. Select an archive with the DualShock 4.
+4. Extract it into its matching folder under `data/7z/extracted/`.
 
-Push to `main` or manually run **Actions → Build 7z PS4**. The resulting `7z v0.1.pkg` is uploaded as a workflow artifact.
+The archive browser and extraction flow are still under development.
 
-## Development status
+## 🚧 Development status
 
-**Initial native app scaffold.** The build foundation and icon are configured. ZIP listing, extraction-engine integration, progress reporting and safe extraction are not implemented yet. A successful CI package build does not prove on-console functionality.
+<details>
+<summary><strong>What works now</strong></summary>
 
-## Credits
+- OpenOrbis-based PS4 build pipeline.
+- Automated PKG packaging and structural validation.
+- GitHub Actions release publishing.
+- SDL2/native PS4 startup scaffold.
+- Startup tested on a PS4 Slim running firmware 12.52.
 
-- [7-Zip](https://www.7-zip.org/) — archive engine and original application identity.
-- [OpenOrbis PS4 Toolchain](https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain)
-- [SDL2 PS4 port](https://github.com/OpenOrbis/SDL-PS4)
+</details>
+
+<details>
+<summary><strong>Still to implement</strong></summary>
+
+- ZIP file discovery and listing.
+- Controller-driven archive selection.
+- ZIP extraction engine integration.
+- Extraction progress and completion/error feedback.
+- Safe path handling and overwrite protection.
+
+</details>
+
+**Important:** successful compilation and PKG validation do not mean the unfinished extraction features are available on-console. The current release is an early development build.
+
+## ⬇️ Downloads
+
+Get the latest package from the **[GitHub Releases](https://github.com/bubbleyt702/7z-PS4/releases)** page.
+
+Release packages use the format:
+
+```text
+7z vMAJOR.MINOR.pkg
+```
+
+The workflow automatically advances the version, for example:
+
+```text
+v0.1 → v0.2 → ... → v0.10 → v1.0 → v1.1 → v1.2 ...
+```
+
+## 🛠️ Build from source
+
+Builds are handled by GitHub Actions.
+
+- Push a commit to `main`, or open **Actions → Build 7z PS4** and run the workflow manually.
+- The workflow prepares the OpenOrbis toolchain and SDL2 PS4 port.
+- It compiles the application, creates the PKG, validates its structure, and publishes a GitHub Release.
+
+See [docs/BUILDING.md](docs/BUILDING.md) for project build details.
+
+## 🧱 Technology
+
+| Component | Purpose |
+|---|---|
+| OpenOrbis PS4 Toolchain | Native PS4 compilation and packaging |
+| SDL2 PS4 port | Application window and rendering |
+| Native ScePad API | DualShock 4 input |
+| GitHub Actions | Automated builds and releases |
+
+## 🙏 Credits
+
+- [7-Zip](https://www.7-zip.org/) — original project and application identity.
+- [ip7z/7zip](https://github.com/ip7z/7zip) — upstream source and official icon asset.
+- [OpenOrbis PS4 Toolchain](https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain) — PS4 development toolchain.
+- [OpenOrbis SDL-PS4](https://github.com/OpenOrbis/SDL-PS4) — SDL2 port for PS4.
+- [PS4-Calculator](https://github.com/bubbleyt702/PS4-Calculator) — reference for the working build and packaging pipeline.
+
+## ⚠️ Disclaimer
+
+This is an independent homebrew project and is not affiliated with, endorsed by, or supported by 7-Zip, its developers, Sony, or PlayStation. Use packages and source code at your own discretion.
+
+---
+
+<div align="center">
+
+**Built for the PS4 homebrew scene.**
+
+</div>
