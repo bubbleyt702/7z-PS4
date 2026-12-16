@@ -4,7 +4,7 @@ on:
     branches: [main]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: 7z-ps4-build
@@ -95,3 +95,17 @@ jobs:
           path: 7z v0.1.pkg
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1-build.${{ github.run_number }}
+          name: 7z v0.1 — Build ${{ github.run_number }}
+          body: |
+            Automated 7z-PS4 package build.
+
+            - Package: 7z v0.1.pkg
+            - Commit: ${{ github.sha }}
+          files: 7z v0.1.pkg
+          fail_on_unmatched_files: true
+          make_latest: true
