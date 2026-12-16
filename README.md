@@ -75,7 +75,7 @@ The archive browser and extraction flow are still under development.
 
 </details>
 
-**Important:** successful compilation and PKG validation do not mean the unfinished extraction features are available on-console. The current release is an early development build.
+**Testing status:** the browser, details screen, and extraction workflow have been added to the source. They still require a successful GitHub Actions build and on-console testing; do not treat these features as verified until tested on the PS4.
 
 ## ⬇️ Downloads
 
@@ -108,7 +108,7 @@ See [docs/BUILDING.md](docs/BUILDING.md) for project build details.
 | Component | Purpose |
 |---|---|
 | OpenOrbis PS4 Toolchain | Native PS4 compilation and packaging |
-| SDL2 PS4 port | Application window and rendering |
+| SDL2 PS4 port | Application window and rendering |\n| miniz 2.2.0 | ZIP archive reading and streaming extraction |
 | Native ScePad API | DualShock 4 input |
 | GitHub Actions | Automated builds and releases |
 
